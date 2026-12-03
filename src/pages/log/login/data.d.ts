@@ -4,6 +4,7 @@ export interface LoginLogItem {
   tenantId?: string;
   userId?: string;
   account?: string;
+  userName?: string | null;
   loginType?: string;
   success?: boolean;
   failReason?: string;

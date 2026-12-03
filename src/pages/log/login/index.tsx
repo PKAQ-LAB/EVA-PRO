@@ -8,6 +8,7 @@ import {
   Alert,
   Button,
   DatePicker,
+  Divider,
   Drawer,
   Form,
   Input,
@@ -33,6 +34,7 @@ const fields: [keyof LoginLogItem, string][] = [
   ['tenantId', '租户ID'],
   ['userId', '用户ID'],
   ['account', '登录账号'],
+  ['userName', '用户姓名'],
   ['loginType', '登录类型'],
   ['success', '操作结果'],
   ['failReason', '失败原因'],
@@ -97,6 +99,10 @@ export default function LoginLogPage() {
       ),
     },
     textColumn<LoginLogItem>('登录账号', 'account', 180),
+    {
+      ...textColumn<LoginLogItem>('用户姓名', 'userName', 140),
+      render: (_, record) => <TextCell text={record.userName?.trim()} />,
+    },
     {
       ...textColumn<LoginLogItem>('登录类型', 'loginType', 140),
       align: 'center',
@@ -170,6 +176,7 @@ export default function LoginLogPage() {
                 <Button type="primary" htmlType="submit">
                   查询
                 </Button>
+                <Divider orientation="vertical" />
                 <Button
                   onClick={() => {
                     form.resetFields();

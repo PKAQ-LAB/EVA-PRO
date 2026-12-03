@@ -36,6 +36,7 @@ vi.mock('@ant-design/pro-components', async () => ({
 const fixture = {
   id: '2115792898971795458',
   account: 'fixture-user',
+  userName: '测试姓名',
   utcCreate: '2026-10-29T12:00:00',
   success: false,
   failReason: '<script>fixture</script>',
@@ -86,6 +87,7 @@ it.each([false, true])(
     render(content(dark));
     await screen.findByText('fixture-user');
     expect(screen.getByText('2026-10-29 12:00:00')).toBeInTheDocument();
+    expect(screen.getByText('测试姓名')).toBeInTheDocument();
     expect(screen.getByText('fixture-user').closest('.ant-table')).toHaveClass(
       'ant-table-bordered',
       'ant-table-small',
@@ -93,8 +95,9 @@ it.each([false, true])(
     fireEvent.click(screen.getByRole('button', { name: '查看' }));
     const dialog = await screen.findByRole('dialog');
     await within(dialog).findByText('<script>fixture</script>');
+    expect(within(dialog).getByText('测试姓名')).toBeInTheDocument();
     expect(dialog.querySelector('script')).toBeNull();
-    expect(dialog.querySelectorAll('.eva-view-value')).toHaveLength(21);
+    expect(dialog.querySelectorAll('.eva-view-value')).toHaveLength(22);
     expect(dialog.closest('.ant-drawer-content-wrapper')).toHaveStyle({
       width: '600px',
     });
@@ -115,6 +118,29 @@ it.each([false, true])(
         ([, options]) => !options?.method || options.method === 'GET',
       ),
     ).toBe(true);
+  },
+);
+
+it.each([undefined, null, '  '])(
+  '历史记录姓名为 %s 时列表和详情均显示占位符',
+  async (userName) => {
+    const record = { ...fixture, userName };
+    mocks.request
+      .mockResolvedValueOnce({
+        success: true,
+        data: { records: [record], total: '1' },
+      })
+      .mockResolvedValue({ success: true, data: record });
+    render(content());
+    const account = await screen.findByText('fixture-user');
+    expect(account.closest('td')?.nextElementSibling).toHaveTextContent('—');
+    fireEvent.click(screen.getByRole('button', { name: '查看' }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText('fixture-user');
+    const label = within(dialog).getByText('用户姓名');
+    expect(
+      label.closest('.ant-form-item')?.querySelector('.eva-view-value'),
+    ).toHaveTextContent('—');
   },
 );
 
@@ -151,7 +177,7 @@ it('list-only没有详情入口；分页仍发送pageNo/pageSize且无targetTena
   ).toBe(true);
 });
 
-it('详情先显示21个固定骨架，权限撤回后晚响应不复活', async () => {
+it('详情先显示22个固定骨架，权限撤回后晚响应不复活', async () => {
   let finish: (value: object) => void = () => {};
   mocks.request.mockImplementation((url: string) =>
     url.split('?')[0] === APIS.LOGINLOG_LIST
@@ -169,7 +195,7 @@ it('详情先显示21个固定骨架，权限撤回后晚响应不复活', async
   const dialog = await screen.findByRole('dialog');
   expect(within(dialog).getByRole('status')).toHaveTextContent('加载中...');
   expect(dialog.querySelectorAll('.eva-view-value .ant-skeleton')).toHaveLength(
-    21,
+    22,
   );
   mocks.user = { access: 'admin', resourcePermissionEnabled: false };
   view.rerender(content());
@@ -194,13 +220,19 @@ it('详情拒绝保固定错误框架，不呈现私有错误响应', async () =
   expect(await within(dialog).findByRole('alert')).toHaveTextContent(
     '详情读取失败',
   );
-  expect(dialog.querySelectorAll('.eva-view-value')).toHaveLength(21);
+  expect(dialog.querySelectorAll('.eva-view-value')).toHaveLength(22);
   expect(dialog).not.toHaveTextContent('PRIVATE_');
 });
 
 it('查询失败false不是清空条件，重置后分页查询不再携带旧条件', async () => {
   render(content());
   await screen.findByText('fixture-user');
+  const search = screen.getByRole('button', { name: /查\s*询/ });
+  const divider = search.nextElementSibling;
+  expect(divider).toHaveClass('ant-divider-vertical');
+  expect(divider?.nextElementSibling).toBe(
+    screen.getByRole('button', { name: /重\s*置/ }),
+  );
   fireEvent.change(screen.getByLabelText('登录账号'), {
     target: { value: 'filtered-user' },
   });
