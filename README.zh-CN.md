@@ -77,6 +77,12 @@ Language : [English](./README.md) | 简体中文
 
 ## 使用
 
+### EVA 网页认证
+
+本分支固定使用 Spring Session，后端启用 `eva-web-auth-session`。运行 `pnpm build` 即可构建，不需要认证模式开关。
+
+浏览器通过同源 `/api` 代理使用 HttpOnly Cookie。代理须保留 Cookie、Set-Cookie、X-EVA-Request 与 X-EVA-Version。启动时读取 `GET /api/auth/session`，到期后由用户活动触发 `POST /api/auth/rotate`。会话冲突时只读复核当前身份，业务操作不会自动重放。
+
 ### 开始使用
 
 克隆或下载本项目到本地：
