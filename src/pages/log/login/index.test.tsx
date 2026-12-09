@@ -224,7 +224,27 @@ it('详情拒绝保固定错误框架，不呈现私有错误响应', async () =
   expect(dialog).not.toHaveTextContent('PRIVATE_');
 });
 
-it('查询失败false不是清空条件，重置后分页查询不再携带旧条件', async () => {
+it('仅按登录时姓名查询时忽略空白账号', async () => {
+  render(content());
+  await screen.findByText('fixture-user');
+  fireEvent.change(screen.getByLabelText('登录账号'), {
+    target: { value: '   ' },
+  });
+  fireEvent.change(screen.getByLabelText('用户姓名'), {
+    target: { value: '  测试姓名  ' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: /查\s*询/ }));
+  await waitFor(() => {
+    const params = new URL(
+      mocks.request.mock.calls.at(-1)?.[0],
+      'http://localhost',
+    ).searchParams;
+    expect(params.get('userName')).toBe('测试姓名');
+    expect(params.has('account')).toBe(false);
+  });
+});
+
+it('账号、姓名及失败结果联合查询，重置后不再携带旧条件', async () => {
   render(content());
   await screen.findByText('fixture-user');
   const search = screen.getByRole('button', { name: /查\s*询/ });
@@ -234,7 +254,10 @@ it('查询失败false不是清空条件，重置后分页查询不再携带旧�
     screen.getByRole('button', { name: /重\s*置/ }),
   );
   fireEvent.change(screen.getByLabelText('登录账号'), {
-    target: { value: 'filtered-user' },
+    target: { value: '  filtered-user  ' },
+  });
+  fireEvent.change(screen.getByLabelText('用户姓名'), {
+    target: { value: '  测试姓名  ' },
   });
   fireEvent.mouseDown(screen.getByLabelText('操作结果'));
   fireEvent.click(
@@ -249,6 +272,7 @@ it('查询失败false不是清空条件，重置后分页查询不再携带旧�
       'http://localhost',
     ).searchParams;
     expect(params.get('account')).toBe('filtered-user');
+    expect(params.get('userName')).toBe('测试姓名');
     expect(params.get('success')).toBe('false');
   });
   fireEvent.click(screen.getByRole('button', { name: /重\s*置/ }));
@@ -258,6 +282,7 @@ it('查询失败false不是清空条件，重置后分页查询不再携带旧�
       'http://localhost',
     ).searchParams;
     expect(params.has('account')).toBe(false);
+    expect(params.has('userName')).toBe(false);
     expect(params.has('success')).toBe(false);
   });
 });

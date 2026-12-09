@@ -7,7 +7,7 @@ vi.mock('@umijs/max', () => ({ request: vi.fn() }));
 beforeEach(() => {
   vi.clearAllMocks();
 });
-it('现有IPage解包，false和LocalDateTime原样传递，无新增参数/endpoint', async () => {
+it('登录日志保留分页、账号、姓名、失败结果和时间条件', async () => {
   vi.mocked(request).mockResolvedValue({
     success: true,
     data: { records: [{ id: '2115792898971795458' }], total: '41' },
@@ -16,6 +16,7 @@ it('现有IPage解包，false和LocalDateTime原样传递，无新增参数/endp
     current: 2,
     pageSize: 20,
     account: 'fixture',
+    userName: '测试姓名',
     success: false,
     begin: '2026-10-29T10:11:12',
     end: '2026-10-29T10:12:13',
@@ -26,6 +27,7 @@ it('现有IPage解包，false和LocalDateTime原样传递，无新增参数/endp
     pageNo: '2',
     pageSize: '20',
     account: 'fixture',
+    userName: '测试姓名',
     success: 'false',
     begin: '2026-10-29T10:11:12',
     end: '2026-10-29T10:12:13',

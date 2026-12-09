@@ -29,6 +29,7 @@ export interface LoginLogItem {
 
 export interface LoginLogQuery {
   account?: string;
+  userName?: string;
   success?: boolean;
   begin?: string;
   end?: string;

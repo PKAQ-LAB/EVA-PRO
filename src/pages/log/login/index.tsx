@@ -69,6 +69,7 @@ export default function LoginLogPage() {
   const [listError, setListError] = useState(false);
   const [form] = Form.useForm<{
     account?: string;
+    userName?: string;
     success?: 'true' | 'false';
     time?: [Dayjs, Dayjs];
   }>();
@@ -146,7 +147,8 @@ export default function LoginLogPage() {
               className="eva-table-search"
               onFinish={(values) => {
                 setQuery({
-                  account: values.account,
+                  account: values.account?.trim() || undefined,
+                  userName: values.userName?.trim() || undefined,
                   success:
                     values.success === undefined
                       ? undefined
@@ -157,6 +159,9 @@ export default function LoginLogPage() {
               }}
             >
               <Form.Item name="account" label="登录账号">
+                <Input allowClear />
+              </Form.Item>
+              <Form.Item name="userName" label="用户姓名">
                 <Input allowClear />
               </Form.Item>
               <Form.Item name="success" label="操作结果">
