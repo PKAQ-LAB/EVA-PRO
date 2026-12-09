@@ -25,11 +25,17 @@ import { checkRoleUnique, saveRole } from './service';
 export type ModalType = '' | 'create' | 'edit' | 'view';
 
 export interface RoleAOEFormProps {
+  // 明细窗口操作模式。
   modalType: ModalType;
+  // 切换明细窗口模式的方法。
   setModalType: (v: ModalType) => void;
+  // 当前操作的记录。
   currentItem: Partial<RoleItem>;
+  // 操作成功后的通知。
   onSuccess: () => void;
+  // 是否正在读取详情。
   detailsLoading?: boolean;
+  // 详情读取失败信息。
   detailsError?: string;
 }
 
@@ -37,13 +43,24 @@ const formItemLayout = {
   labelCol: { flex: '0 0 120px' },
   wrapperCol: { flex: 'auto' },
 };
-const remarkStyle: React.CSSProperties & { '--eva-view-rows': number } = {
+const remarkStyle: React.CSSProperties & {
+  // 只读视图预留行数。
+  '--eva-view-rows': number;
+} = {
   '--eva-view-rows': 2,
 };
 
+/**
+ * 识别受保护角色。
+ * 检查角色的系统标记以限制可执行操作。
+ */
 const isSystemRole = (record: Partial<RoleItem>) =>
   record.code === '9999' || record.frozen === 9999 || record.status === '9999';
 
+/**
+ * 维护角色信息。
+ * 根据数据权限开关与范围选择联动部门或岗位面板。
+ */
 const RoleAOEForm: React.FC<RoleAOEFormProps> = ({
   modalType,
   setModalType,
@@ -105,6 +122,11 @@ const RoleAOEForm: React.FC<RoleAOEFormProps> = ({
   const watchedOrgs = Form.useWatch('dataOrgIds', { form, preserve: true });
   const [deptsReady, setDeptsReady] = useState(false);
   const deptsReadyRef = useRef(false);
+
+  /**
+   * 同步部门树就绪状态。
+   * 在部门选项可用前限制依赖部门的提交。
+   */
   const onDeptsReadyChange = useCallback((ready: boolean) => {
     deptsReadyRef.current = ready;
     setDeptsReady(ready);
@@ -114,6 +136,11 @@ const RoleAOEForm: React.FC<RoleAOEFormProps> = ({
     : (watchedPosts ?? currentItem.dataPostIds ?? []);
   const [postsValid, setPostsValid] = useState(false);
   const postsValidRef = useRef(false);
+
+  /**
+   * 同步岗位选择有效性。
+   * 让角色表单识别失效或不可用的岗位选择。
+   */
   const onPostsValidChange = useCallback((valid: boolean) => {
     postsValidRef.current = valid;
     setPostsValid(valid);
@@ -125,6 +152,11 @@ const RoleAOEForm: React.FC<RoleAOEFormProps> = ({
   const orgIds: string[] = Array.isArray(currentOrgs)
     ? currentOrgs
     : (currentOrgs?.split(',').filter(Boolean) ?? []);
+
+  /**
+   * 选择字段展示形式。
+   * 查看时显示只读文本，编辑时保留表单输入。
+   */
   const renderValue = (
     value: React.ReactNode,
     multiline = false,
@@ -156,7 +188,10 @@ const RoleAOEForm: React.FC<RoleAOEFormProps> = ({
 
   // 初始化 / 切换 currentItem
   useEffect(() => {
+    // 角色窗口关闭后不再回填数据。
     if (modalType === '') return;
+
+    // 详情可用且允许编辑时重置表单。
     if (!isView && !detailsLoading && !detailsError) form.resetFields();
     setDirty(false);
     savingRef.current = false;
@@ -171,17 +206,30 @@ const RoleAOEForm: React.FC<RoleAOEFormProps> = ({
         ? currentItem.dataOrgIds
         : currentItem.dataPermissionDeptid,
     };
+
+    // 兼容用字符串传递的部门集合。
     if (typeof init.dataOrgIds === 'string' && init.dataOrgIds) {
       init.dataOrgIds = init.dataOrgIds.split(',');
     }
+
+    // 仅在编辑资料就绪后写入角色字段。
     if (!isView && !detailsLoading && !detailsError)
       form.setFieldsValue(init as RoleItem);
   }, [modalType, currentItem, form, detailsLoading, detailsError, msg, isView]);
 
+  /**
+   * 校验角色编码。
+   * 通过唯一性接口检查是否与其他角色重复。
+   */
   const checkCode = async (_: unknown, code: string) => {
+    // 只读或加载未完成时跳过角色编码校验。
     if (isView || readOnly || detailsLoading || detailsError) return;
+
+    // 未修改原编码时无需查重。
     if (currentItem?.id && code === currentItem.code) return;
     const res = await checkRoleUnique(code);
+
+    // 角色编码不可用时返回校验错误。
     if (!res.success) {
       throw new Error(
         res.message ??
@@ -190,17 +238,33 @@ const RoleAOEForm: React.FC<RoleAOEFormProps> = ({
     }
   };
 
+  /**
+   * 切换数据范围。
+   * 按选定范围切换部门树或岗位列表。
+   */
   const handleDataPermissionChange = (v: string) => {
+    // 禁用或失效的窗口不处理数据范围变更。
     if (disabled || !leaveGuard.isCurrent()) return;
+
+    // 离开指定岗位范围时清除岗位选择。
     if (v !== '0006') form.setFieldValue('dataPostIds', []);
   };
 
+  /**
+   * 保存角色。
+   * 核对数据权限开关及当前范围需要的选项后提交角色。
+   */
   const handleSaveClick = async () => {
+    // 按创建或修改动作检查角色写入权限。
     if (!canAction(modalType === 'create' ? 'create' : 'update')) return;
+
+    // 数据权限开关未知时禁止覆盖配置。
     if (capabilityUnknown) {
       msg.warning('数据权限能力尚未获取，请刷新页面后重试');
       return;
     }
+
+    // 仅接受有效编辑窗口的一次提交。
     if (
       (modalType !== 'create' && modalType !== 'edit') ||
       disabled ||
@@ -213,11 +277,14 @@ const RoleAOEForm: React.FC<RoleAOEFormProps> = ({
     setSubmitting(true);
     try {
       const values = await form.validateFields().catch((error: unknown) => {
+        // 由表单就地展示字段校验错误。
         if (error && typeof error === 'object' && 'errorFields' in error) {
           return undefined;
         }
         throw error;
       });
+
+      // 校验完成后核对当前窗口及角色资格。
       if (
         !values ||
         !leaveGuard.isCurrent() ||
@@ -226,8 +293,13 @@ const RoleAOEForm: React.FC<RoleAOEFormProps> = ({
         return;
       // 异步校验期间能力变化时，不让旧提交沿捕获的开关继续保存。
       if (latestCapability.current !== dataPermissionEnabled) return;
+
+      // 数据权限开启后才校验对应的范围选择。
       if (dataPermissionEnabled === true) {
+        // 指定岗位必须已通过岗位有效性检查。
         if (values.dataScope === '0006' && !postsValidRef.current) return;
+
+        // 指定部门必须等待部门树就绪。
         if (values.dataScope === '0003' && !deptsReadyRef.current) return;
       }
       // 隐藏部门控件时，validateFields不会返回该字段，仍须保留详情中的组织关联。
@@ -256,11 +328,15 @@ const RoleAOEForm: React.FC<RoleAOEFormProps> = ({
           : {}),
       };
       const res = await saveRole(formData, dataPermissionEnabled);
+
+      // 保存结果只返回仍有操作资格的窗口。
       if (
         !leaveGuard.isCurrent() ||
         !canAction(modalType === 'create' ? 'create' : 'update')
       )
         return;
+
+      // 角色保存成功后解除离开保护。
       if (res.success) {
         leaveGuard.release();
         const action = sysText(
@@ -285,8 +361,10 @@ const RoleAOEForm: React.FC<RoleAOEFormProps> = ({
         msg.error(res.message ?? '保存失败，请重试');
       }
     } catch {
+      // 避免过期请求向其他角色报告错误。
       if (leaveGuard.isCurrent()) msg.error('保存失败，请重试');
     } finally {
+      // 只解除当前角色的提交锁。
       if (leaveGuard.isCurrent()) {
         savingRef.current = false;
         setSubmitting(false);
@@ -421,9 +499,11 @@ const RoleAOEForm: React.FC<RoleAOEFormProps> = ({
               layout="horizontal"
               {...formItemLayout}
               onValuesChange={() => {
+                // 可编辑时才记录未保存修改。
                 if (!disabled) setDirty(true);
               }}
               onSubmitCapture={(event) => {
+                // 只读窗口不提交表单。
                 if (isView) {
                   event.preventDefault();
                   event.stopPropagation();
@@ -538,6 +618,7 @@ const RoleAOEForm: React.FC<RoleAOEFormProps> = ({
               waiting={detailsLoading || Boolean(detailsError)}
               onReadyChange={onDeptsReadyChange}
               onChange={(ids) => {
+                // 只在可编辑时接收部门选择。
                 if (!disabled) {
                   form.setFieldValue('dataOrgIds', ids);
                   setDirty(true);
@@ -565,6 +646,7 @@ const RoleAOEForm: React.FC<RoleAOEFormProps> = ({
               waiting={detailsLoading || Boolean(detailsError)}
               onValidChange={onPostsValidChange}
               onChange={(ids) => {
+                // 只在可编辑时接收岗位选择。
                 if (!disabled) {
                   form.setFieldValue('dataPostIds', ids);
                   setDirty(true);

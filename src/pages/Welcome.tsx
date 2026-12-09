@@ -13,12 +13,20 @@ import './Welcome.css';
 import './Welcome-dark.css';
 
 interface InfoCardProps {
+  // 展示标题。
   title: string;
+  // 当前项序号。
   index: number;
+  // 补充说明。
   desc: string;
+  // 跳转地址。
   href: string;
 }
 
+/**
+ * 渲染欢迎页信息卡。
+ * 组合标题、说明和跳转链接。
+ */
 const InfoCard: React.FC<InfoCardProps> = ({ title, index, desc, href }) => (
   <a href={href} target="_blank" rel="noopener noreferrer" aria-label={title}>
     <Card hoverable size="small">
@@ -42,14 +50,22 @@ const mdContent: Record<string, string> = {
 
 // XMarkdown Renderer passes class names via non-standard props
 interface HeadingProps extends React.HTMLAttributes<HTMLHeadingElement> {
+  // 标签名称。
   tag?: string;
+  // 对应的页面节点。
   domNode?: unknown;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // 附加样式类。
   classname?: any;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // 代码块样式标识。
   class?: any;
 }
 
+/**
+ * 生成欢迎页标题。
+ * 按标题层级呈现介绍内容。
+ */
 const Heading: React.FC<HeadingProps> = ({
   tag: Tag = 'h1',
   children,
@@ -91,9 +107,23 @@ const mdComponents = {
 
 const mdConfig = {
   renderer: {
-    code({ text, lang }: { text: string; lang?: string }) {
+    /**
+     * 显示内联代码。
+     * 为文档片段保留代码文本样式。
+     */
+    code({
+      text,
+      lang,
+    }: {
+      // 单元格显示文本。
+      text: string;
+      // 代码语言。
+      lang?: string;
+    }) {
       const langString = (lang || '').trim();
       let highlighted: string;
+
+      // 已识别代码语言时启用对应的高亮规则。
       if (langString && hljs.getLanguage(langString)) {
         highlighted = hljs.highlight(text.replace(/\n$/, ''), {
           language: langString,
@@ -139,6 +169,10 @@ const infoCards = [
   },
 ] as const;
 
+/**
+ * 展示欢迎页。
+ * 聚合示例说明和帮助入口。
+ */
 const Welcome: React.FC = () => {
   const intl = useIntl();
   const locale = getLocale();

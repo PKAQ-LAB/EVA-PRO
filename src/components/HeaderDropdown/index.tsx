@@ -23,7 +23,9 @@ const useStyles = createStyles(({ token }) => {
 });
 
 export type HeaderDropdownProps = {
+  // 下拉浮层样式类。
   overlayClassName?: string;
+  // 浮层展开位置。
   placement?:
     | 'bottomLeft'
     | 'bottomRight'
@@ -33,6 +35,10 @@ export type HeaderDropdownProps = {
     | 'bottomCenter';
 } & Omit<DropDownProps, 'overlay'>;
 
+/**
+ * 渲染顶栏下拉菜单。
+ * 将触发元素和菜单配置传给下拉组件。
+ */
 const HeaderDropdown: React.FC<HeaderDropdownProps> = ({
   overlayClassName: cls,
   ...restProps

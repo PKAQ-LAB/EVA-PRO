@@ -7,18 +7,32 @@ import type { AccountRoleRef, RoleItem } from './data.d';
 import RoleModulesView from './rolemodulesview';
 
 interface RoleListProps {
+  // 当前取值。
   value?: AccountRoleRef[];
+  // 取值变化通知。
   onChange?: (roles: AccountRoleRef[]) => void;
+  // 候选角色集合。
   roles: RoleItem[];
+  // 是否正在加载。
   loading?: boolean;
+  // 当前捕获的错误。
   error?: boolean;
+  // 是否禁止交互。
   disabled?: boolean;
+  // 是否只允许查看。
   readOnly?: boolean;
+  // 基础选项读取失败信息。
   metadataError?: string;
+  // 重新加载基础选项的入口。
   onRetryMetadata?: () => void;
+  // 重试当前请求的入口。
   onRetry?: () => void;
 }
 
+/**
+ * 展示可选或已授角色。
+ * 根据表单模式控制选择行为并支持双击查看授权。
+ */
 export default function RoleList({
   value = [],
   onChange,
@@ -33,7 +47,13 @@ export default function RoleList({
 }: RoleListProps) {
   const canAction = useMenuAccess('/sys/role');
   const [previewRole, setPreviewRole] = useState<RoleItem | null>(null);
+
+  /**
+   * 查看角色的模块范围。
+   * 使用所选角色标识打开只读授权树。
+   */
   const showRole = (role: RoleItem) => {
+    // 角色未加载完或无详情权限时不打开授权树。
     if (loading || !canAction('read')) return;
     setPreviewRole((current) =>
       current?.id === role.id ? current : { id: role.id, name: role.name },
@@ -122,6 +142,7 @@ export default function RoleList({
           ...viewRow(() => showRole(role)),
           tabIndex: loading || !canAction('read') ? -1 : 0,
           onKeyDown: (event) => {
+            // 只处理当前行的单次回车动作。
             if (
               event.key === 'Enter' &&
               !event.repeat &&
@@ -139,6 +160,7 @@ export default function RoleList({
                 selectedRowKeys: value.map((role) => role.id),
                 preserveSelectedRowKeys: true,
                 onChange: (keys) => {
+                  // 选择可用且角色已加载时才通知表单。
                   if (!disabled && !loading)
                     onChange?.(keys.map((id) => ({ id: String(id) })));
                 },

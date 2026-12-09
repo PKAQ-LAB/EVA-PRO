@@ -30,11 +30,20 @@ export interface FooterProps {
   copyright?: React.ReactNode;
 }
 
+/**
+ * 展示系统页脚。
+ * 将版权信息和当前版本放在同一页脚。
+ */
 const Footer: React.FC<FooterProps> = ({ copyright }) => {
   const { styles } = useStyles();
   const { initialState } = useModel('@@initialState');
   const settings = initialState?.settings as
-    | { copyright?: React.ReactNode; version?: string }
+    | {
+        // 页脚版权信息。
+        copyright?: React.ReactNode;
+        // 系统版本。
+        version?: string;
+      }
     | undefined;
   const resolvedCopyright =
     copyright ?? settings?.copyright ?? defaultSettings.copyright ?? '';

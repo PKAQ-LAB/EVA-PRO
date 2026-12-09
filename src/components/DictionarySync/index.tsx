@@ -17,6 +17,10 @@ import { extractMenus } from '@/utils/menuNavigation';
 import { resourcePermissionFromResponse } from '@/utils/resourcePermission';
 import { sessionVersions } from '@/utils/versionSync';
 
+/**
+ * 跟随会话同步字典。
+ * 在页面可用时刷新当前身份对应的本地字典。
+ */
 export default function DictionarySync() {
   const { initialState, setInitialState } = useModel('@@initialState');
   const latest = useRef(initialState);
@@ -24,11 +28,14 @@ export default function DictionarySync() {
   const refresh = useRef<() => Promise<unknown>>(() => Promise.resolve());
   const owner = dictionaryOwner(initialState?.currentUser);
   useLayoutEffect(() => {
+    // 未确认登录身份时不启动同步。
     if (!owner || !latest.current?.currentUser) return;
     let epoch = dictionaryGeneration();
     const hasBootstrap =
       latest.current.dictOwner === owner &&
       latest.current.dictGeneration === epoch;
+
+    // 缺少启动快照时新建同步代次。
     if (!hasBootstrap) {
       epoch = beginDictionarySession();
       setInitialState((state) =>
@@ -45,6 +52,11 @@ export default function DictionarySync() {
       );
       return;
     }
+
+    /**
+     * 核对同步任务归属。
+     * 防止旧会话的异步结果替换新数据。
+     */
     const current = () =>
       dictionaryGeneration() === epoch &&
       dictionaryOwner(latest.current?.currentUser) === owner;
@@ -55,8 +67,10 @@ export default function DictionarySync() {
         dict: ownedDictionary(latest.current),
       }),
       update: (change) => {
+        // 丢弃已切换会话的同步结果。
         if (!current()) return;
         setInitialState((state) => {
+          // 写入前复核用户和会话代次。
           if (
             !state ||
             dictionaryGeneration() !== epoch ||
@@ -72,6 +86,7 @@ export default function DictionarySync() {
         try {
           return await fetchDict({ signal }, etag);
         } catch (error) {
+          // 仅当前会话过期时返回登录页。
           if (current() && isAuthExpiredError(error)) redirectToLogin();
           throw error;
         }
@@ -79,6 +94,7 @@ export default function DictionarySync() {
     });
     refresh.current = () => sync.synchronize();
     setInitialState((state) => {
+      // 旧请求不得修改新会话状态。
       if (!state || !current()) return state;
       const next = {
         ...state,
@@ -96,6 +112,8 @@ export default function DictionarySync() {
       latest.current = next;
       return next;
     });
+
+    // 首次进入或快照不属于当前用户时主动同步。
     if (!hasBootstrap || !ownedDictionary(latest.current))
       void sync.synchronize();
     const controller = new AbortController();
@@ -104,10 +122,14 @@ export default function DictionarySync() {
       menus: async () => {
         const { signal } = controller;
         try {
+          // 已取消的菜单请求不再执行。
           if (!current() || signal.aborted) return;
           const response = await fetchMenus({ signal, skipErrorHandler: true });
+
+          // 只处理当前会话成功返回的菜单。
           if (signal.aborted || !current() || response.success !== true) return;
           setInitialState((state) => {
+            // 合并菜单前再次核验当前身份。
             if (
               !state?.currentUser ||
               signal.aborted ||
@@ -128,6 +150,7 @@ export default function DictionarySync() {
             return next;
           });
         } catch (error) {
+          // 忽略已取消任务的认证错误。
           if (!signal.aborted && current() && isAuthExpiredError(error))
             redirectToLogin();
         }
@@ -157,6 +180,8 @@ export default function DictionarySync() {
       unsubscribe();
     };
   }, [owner, initialState?.dictGeneration, setInitialState]);
+
+  // 字典处于可用状态时隐藏恢复提示。
   if (
     initialState?.dictStatus !== 'stale' &&
     initialState?.dictStatus !== 'error'

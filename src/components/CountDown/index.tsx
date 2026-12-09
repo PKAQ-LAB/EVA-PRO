@@ -1,17 +1,32 @@
 import React, { useEffect, useRef, useState } from 'react';
 
 export interface CountDownProps {
+  // 内容格式化方式。
   format?: (time: number) => React.ReactNode;
+  // 倒计时结束的日期或时间值。
   target: Date | number | string;
+  // 倒计时结束通知。
   onEnd?: () => void;
+  // 附加样式。
   style?: React.CSSProperties;
+  // 附加样式类。
   className?: string;
 }
 
+/**
+ * 补齐时间位数。
+ * 为不足两位的时间数字补前导零。
+ */
 const fixedZero = (val: number) => (val < 10 ? `0${val}` : `${val}`);
 
+/**
+ * 计算剩余时间。
+ * 用倒计时目标与当前时间求差。
+ */
 const computeLastTime = (target: CountDownProps['target']): number => {
   let targetTime = 0;
+
+  // 将日期目标转换为毫秒时间戳。
   if (Object.prototype.toString.call(target) === '[object Date]') {
     targetTime = (target as Date).getTime();
   } else {
@@ -21,6 +36,10 @@ const computeLastTime = (target: CountDownProps['target']): number => {
   return diff < 0 ? 0 : diff;
 };
 
+/**
+ * 格式化倒计时。
+ * 把剩余毫秒换算成时、分、秒。
+ */
 const defaultFormat = (time: number): React.ReactNode => {
   const hours = 60 * 60 * 1000;
   const minutes = 60 * 1000;
@@ -36,7 +55,10 @@ const defaultFormat = (time: number): React.ReactNode => {
 
 const INTERVAL = 1000;
 
-/** 倒计时组件，支持自定义格式 */
+/**
+ * 倒计时组件，支持自定义格式。
+ * 根据目标时间更新剩余值并在结束时通知调用方。
+ */
 const CountDown: React.FC<CountDownProps> = ({
   target,
   format = defaultFormat,
@@ -55,9 +77,14 @@ const CountDown: React.FC<CountDownProps> = ({
   }, [target]);
 
   useEffect(() => {
+    /**
+     * 推进倒计时。
+     * 在每次计时回调中重算剩余时间。
+     */
     const tick = () => {
       timerRef.current = setTimeout(() => {
         setLastTime((prev) => {
+          // 不足一个计时间隔时触发结束回调。
           if (prev < INTERVAL) {
             onEndRef.current?.();
             return 0;
@@ -69,6 +96,7 @@ const CountDown: React.FC<CountDownProps> = ({
     };
     tick();
     return () => {
+      // 卸载时释放倒计时任务。
       if (timerRef.current) clearTimeout(timerRef.current);
     };
   }, []);

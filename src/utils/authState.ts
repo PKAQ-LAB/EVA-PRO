@@ -12,10 +12,18 @@ export const authExpiredCodes = new Set([
 
 let redirectingToLogin: object | undefined;
 
+/**
+ * 识别需要重新登录的业务码。
+ * 只匹配已约定的失效状态，资源拒绝不等同于登录失效。
+ */
 export function isAuthExpiredCode(code?: string | number) {
   return code !== undefined && authExpiredCodes.has(String(code));
 }
 
+/**
+ * 提取认证错误码。
+ * 兼容业务异常和网络库响应，统一返回字符串便于匹配。
+ */
 export function getErrorCode(error: unknown): string | undefined {
   const payload = error as {
     code?: string;
@@ -39,6 +47,10 @@ export function getErrorCode(error: unknown): string | undefined {
   return code === undefined ? undefined : String(code);
 }
 
+/**
+ * 获取用户可读的错误提示。
+ * 优先保留服务端业务说明，再回退到客户端异常消息。
+ */
 export function getErrorMessage(error: unknown) {
   const payload = error as {
     message?: string;
@@ -57,8 +69,14 @@ export function getErrorMessage(error: unknown) {
   );
 }
 
+/**
+ * 判定请求是否失去身份。
+ * 优先看 HTTP 状态，避免把权限不足和服务不可用误判为退出。
+ */
 export function isAuthExpiredError(error: unknown) {
   const payload = (error ?? {}) as { response?: { status?: number } };
+
+  // 有明确 HTTP 错误时区分未授权和服务故障。
   if (payload?.response?.status && payload.response.status >= 400) {
     return payload.response.status === 401;
   }
@@ -71,29 +89,58 @@ export function isAuthExpiredError(error: unknown) {
 export const sessionVersionKey = 'eva.session.version';
 export const pendingLogoutKey = 'eva.session.pendingLogout';
 const loginRedirectKey = 'eva.session.loginRedirect';
+
+/**
+ * 读取当前浏览器的登录代次。
+ * 仅用来识别迟到请求，不参与后端身份认证。
+ */
 export const sessionVersion = () =>
   localStorage.getItem(sessionVersionKey) || '';
+
+/**
+ * 检查是否仍需撤销上次登录。
+ * 存在本地待办时禁止恢复旧身份或覆盖旧凭据。
+ */
 export const logoutPending = () =>
   localStorage.getItem(pendingLogoutKey) !== null;
 
 /** 失效确认后的首次登录页启动直接展示表单，随后刷新仍会重新验证。 */
+/**
+ * 识别失效后首次进入登录页。
+ * 消费一次性标记，避免登录页立即重复验证刚被拒绝的身份。
+ */
 export function consumeLoginRedirect(pathname: string) {
   const version = sessionStorage.getItem(loginRedirectKey);
+
+  // 没有失效跳转记录时仍需正常校验身份。
   if (version === null) return false;
   sessionStorage.removeItem(loginRedirectKey);
   return pathname === '/user/login' && version === sessionVersion();
 }
 
+/**
+ * 拦截过期的异步结果。
+ * 请求期间发生账号切换时，不允许旧响应修改新页面。
+ */
 export function assertSession(version: string) {
+  // 拒绝上一登录周期的异步回包。
   if (version !== sessionVersion()) throw new Error('登录状态已变更');
 }
 
+/**
+ * 串行处理登录状态变更。
+ * 浏览器支持跨标签锁时，避免登录、退出与续期同时修改凭据。
+ */
 export function withSessionLock<T>(operation: () => Promise<T>): Promise<T> {
   return navigator.locks
     ? navigator.locks.request('eva.session.mutation', operation)
     : operation();
 }
 
+/**
+ * 广播身份变化。
+ * 更新本地登录代次，并清除之前账号的页面快照。
+ */
 export function sessionChanged() {
   redirectingToLogin = undefined;
   localStorage.setItem(
@@ -103,8 +150,14 @@ export function sessionChanged() {
   clearAuthState();
 }
 
+/**
+ * 清除本地身份痕迹。
+ * 重置字典周期并移除旧登录缓存，服务端凭据由退出接口处理。
+ */
 export function clearAuthState() {
   beginDictionarySession();
+
+  // 逐项移除旧版凭据和页面身份缓存。
   for (const key of [
     'eva_access_token',
     'eva_refresh_token',
@@ -115,13 +168,20 @@ export function clearAuthState() {
   }
 }
 
+/**
+ * 提示用户重新登录。
+ * 合并并发失效通知，重新登录后不执行旧页面的延迟跳转。
+ */
 export function redirectToLogin() {
+  // 同批失效请求共用一次提示和跳转。
   if (redirectingToLogin) return;
   const redirectTask = {};
   const version = sessionVersion();
   redirectingToLogin = redirectTask;
   clearAuthState();
   const { pathname, search, hash } = history.location;
+
+  // 当前已在登录页时无需再次跳转。
   if (pathname === '/user/login') return;
   const redirect = encodeURIComponent(`${pathname}${search}${hash}`);
   message.error({
@@ -129,6 +189,7 @@ export function redirectToLogin() {
     duration: 1,
     onClose: () => {
       // 整页跳转清空 Umi 旧用户状态，新登录会使旧回调失效。
+      // 取消其他账号或过期通知触发的跳转。
       if (redirectingToLogin !== redirectTask || sessionVersion() !== version)
         return;
       sessionStorage.setItem(loginRedirectKey, version);
@@ -142,10 +203,16 @@ export function redirectToLogin() {
   });
 }
 
+/**
+ * 校验登录后要返回的页面。
+ * 只接受站内业务地址，避免跳转外站或重复进入登录流程。
+ */
 export function getLoginReturnPath(fallback: string) {
   const requested = new URLSearchParams(history.location.search).get(
     'redirect',
   );
+
+  // 拒绝外部网址、协议相对路径及反斜杠绕过。
   if (
     !requested?.startsWith('/') ||
     requested.startsWith('//') ||

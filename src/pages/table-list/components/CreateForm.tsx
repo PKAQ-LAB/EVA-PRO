@@ -12,9 +12,14 @@ import type { FC } from 'react';
 import { addRule } from '@/services/ant-design-pro/api';
 
 interface CreateFormProps {
+  // 重新加载列表的方法。
   reload?: ActionType['reload'];
 }
 
+/**
+ * 展示创建示例表单。
+ * 从触发入口打开新记录输入区域。
+ */
 const CreateForm: FC<CreateFormProps> = (props) => {
   const { reload } = props;
 

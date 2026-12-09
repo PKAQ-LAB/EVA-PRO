@@ -34,12 +34,19 @@ import { checkModuleUnique, editModule } from './service';
 export type OperateType = '' | 'create' | 'edit' | 'view';
 
 export interface ModuleAOEFormProps {
+  // 业务操作类型编码。
   operateType: OperateType;
+  // 当前操作的记录。
   currentItem: Partial<ModuleItem>;
+  // 模块接口返回的数据。
   data: ModuleItem[];
+  // 关闭当前窗口的回调。
   onClose: () => void;
+  // 操作成功后的通知。
   onSuccess: () => void;
+  // 是否正在读取详情。
   detailsLoading?: boolean;
+  // 详情读取失败信息。
   detailsError?: string;
 }
 
@@ -53,10 +60,17 @@ const formItemLayout = {
   labelCol: { flex: '0 0 100px' },
   wrapperCol: { flex: 'auto' },
 };
-const remarkStyle: React.CSSProperties & { '--eva-view-rows': number } = {
+const remarkStyle: React.CSSProperties & {
+  // 只读视图预留行数。
+  '--eva-view-rows': number;
+} = {
   '--eva-view-rows': 2,
 };
 
+/**
+ * 维护模块信息。
+ * 按模式展示路由、图标及下属资源。
+ */
 const ModuleAOEForm: React.FC<ModuleAOEFormProps> = ({
   operateType,
   currentItem,
@@ -68,7 +82,10 @@ const ModuleAOEForm: React.FC<ModuleAOEFormProps> = ({
 }) => {
   const canAction = useMenuAccess('/sys/module');
   const [form] = Form.useForm<
-    Omit<ModuleItem, 'status'> & { status?: boolean }
+    Omit<ModuleItem, 'status'> & {
+      // 模块状态。
+      status?: boolean;
+    }
   >();
   const dialogStyles = useFormDialogStyles();
   const { message: msg, modal } = App.useApp();
@@ -77,6 +94,11 @@ const ModuleAOEForm: React.FC<ModuleAOEFormProps> = ({
   const [dirty, setDirty] = useState(false);
   const [lineDialogOpen, setLineDialogOpen] = useState(false);
   const isView = operateType === 'view';
+
+  /**
+   * 选择字段展示形式。
+   * 查看时显示只读文本，编辑时保留表单输入。
+   */
   const renderValue = (value: React.ReactNode, multiline = false) => (
     <div
       className={`eva-view-value${multiline ? ' eva-view-value-multiline' : ''}`}
@@ -127,11 +149,14 @@ const ModuleAOEForm: React.FC<ModuleAOEFormProps> = ({
   const fixedParent = operateType === 'create' && Boolean(currentItem.parentId);
 
   useEffect(() => {
+    // 关闭状态下不初始化模块表单。
     if (operateType === '') return;
     setLines(currentItem?.resources ?? []);
     setDirty(false);
     savingRef.current = false;
     setSubmitting(false);
+
+    // 只为已加载的可编辑模块回填表单。
     if (isView || detailsLoading || detailsError) return;
     form.resetFields();
     form.setFieldsValue({
@@ -141,15 +166,29 @@ const ModuleAOEForm: React.FC<ModuleAOEFormProps> = ({
     });
   }, [operateType, currentItem, form, isView, detailsLoading, detailsError]);
 
+  /**
+   * 校验模块编码。
+   * 通过唯一性接口检查是否与其他模块重复。
+   */
   const checkCode = async (_: unknown, value: string) => {
+    // 只读或详情不可用时不校验编码。
     if (isView || detailsLoading || detailsError) return;
     const parentId = form.getFieldValue('parentId');
     const res = await checkModuleUnique(value, parentId, currentItem?.id);
+
+    // 模块编码校验未通过时提示原因。
     if (!res.success) throw new Error(res.message ?? '模块编码已存在');
   };
 
+  /**
+   * 保存模块。
+   * 校验表单并确认当前模块仍可修改后再提交。
+   */
   const handleSaveClick = async () => {
+    // 按新增或编辑模式检查写入权限。
     if (!canAction(operateType === 'create' ? 'create' : 'update')) return;
+
+    // 拦截非编辑模式和重复提交。
     if (
       (operateType !== 'create' && operateType !== 'edit') ||
       disabled ||
@@ -161,15 +200,21 @@ const ModuleAOEForm: React.FC<ModuleAOEFormProps> = ({
     setSubmitting(true);
     try {
       const values = await form.validateFields();
+
+      // 校验结束后确认窗口有效且仍有权限。
       if (
         !leaveGuard.isCurrent() ||
         !canAction(operateType === 'create' ? 'create' : 'update')
       )
         return;
+
+      // 新增下级模块必须保留原父节点。
       if (fixedParent && values.parentId !== currentItem.parentId) {
         msg.error('新增下级时不能修改上级模块');
         return;
       }
+
+      // 禁止将模块移到自身或下级节点。
       if (!isTreeParentAllowed(data, currentItem.id, values.parentId)) {
         msg.error('不能选择当前模块或其下级作为上级模块');
         return;
@@ -211,11 +256,15 @@ const ModuleAOEForm: React.FC<ModuleAOEFormProps> = ({
           }),
         ),
       });
+
+      // 只处理当前仍有写入资格的保存结果。
       if (
         !leaveGuard.isCurrent() ||
         !canAction(operateType === 'create' ? 'create' : 'update')
       )
         return;
+
+      // 保存成功后解除未保存提示。
       if (res.success) {
         leaveGuard.release();
         msg.success(`${TITLE[operateType as 'create' | 'edit']}成功`);
@@ -225,12 +274,14 @@ const ModuleAOEForm: React.FC<ModuleAOEFormProps> = ({
         msg.error('保存失败，请重试');
       }
     } catch (error) {
+      // 表单校验以外的错误需要提示重试。
       if (
         leaveGuard.isCurrent() &&
         !(error && typeof error === 'object' && 'errorFields' in error)
       )
         msg.error('保存失败，请重试');
     } finally {
+      // 结束本轮提交前核对窗口归属。
       if (leaveGuard.isCurrent()) {
         savingRef.current = false;
         setSubmitting(false);
@@ -369,9 +420,11 @@ const ModuleAOEForm: React.FC<ModuleAOEFormProps> = ({
           layout="horizontal"
           {...formItemLayout}
           onValuesChange={() => {
+            // 可编辑状态下的变更才标记为未保存。
             if (!disabled) setDirty(true);
           }}
           onSubmitCapture={(event) => {
+            // 查看模式不允许触发表单提交。
             if (isView) {
               event.preventDefault();
               event.stopPropagation();
@@ -549,6 +602,7 @@ const ModuleAOEForm: React.FC<ModuleAOEFormProps> = ({
           readOnly={disabled}
           onDialogOpenChange={setLineDialogOpen}
           setLines={(next) => {
+            // 禁用或已关闭的表单不接收资源更新。
             if (disabled || !leaveGuard.isCurrent()) return;
             setLines(next);
             setDirty(true);

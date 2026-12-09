@@ -38,6 +38,10 @@ import {
 } from '@/utils/resourcePermission';
 import Settings from '../../../../config/defaultSettings';
 
+/**
+ * 限制动画取值。
+ * 将计算值约束在允许的最小值与最大值之间。
+ */
 const clamp = (value: number, min: number, max: number) =>
   Math.max(min, Math.min(max, value));
 
@@ -442,15 +446,43 @@ const useStyles = createStyles(({ token, css }) => ({
 }));
 
 interface LoginFormValues {
+  // 登录账号。
   account?: string;
+  // 登录密码。
   password?: string;
 }
 
+/**
+ * 选择登录错误提示。
+ * 根据失败结果提供适合登录页的提示内容。
+ */
 function getLoginErrorMessage(error: unknown) {
   const payload = error as {
-    info?: { message?: string; errorMessage?: string };
-    data?: { message?: string; errorMessage?: string };
-    response?: { data?: { message?: string; errorMessage?: string } };
+    // 当前操作的上下文。
+    info?: {
+      // 服务端反馈文本。
+      message?: string;
+      // 错误提示文本。
+      errorMessage?: string;
+    };
+    // 登录接口返回的数据。
+    data?: {
+      // 服务端反馈文本。
+      message?: string;
+      // 错误提示文本。
+      errorMessage?: string;
+    };
+    // 接口原始响应。
+    response?: {
+      // 登录接口返回的数据。
+      data?: {
+        // 服务端反馈文本。
+        message?: string;
+        // 错误提示文本。
+        errorMessage?: string;
+      };
+    };
+    // 服务端反馈文本。
     message?: string;
   };
   return (
@@ -464,6 +496,10 @@ function getLoginErrorMessage(error: unknown) {
   );
 }
 
+/**
+ * 整理登录用户信息。
+ * 将身份字段转换成全局用户状态需要的格式。
+ */
 function normalizeLoginUser(
   userInfo: Record<string, unknown> | undefined,
   menus: MenuNavigationItem[],
@@ -483,9 +519,16 @@ function normalizeLoginUser(
       (user.username as string | undefined) ||
       '用户',
     access: (user.access as string | undefined) || undefined,
-  } as ResourcePermissionUser & { menus?: MenuNavigationItem[] };
+  } as ResourcePermissionUser & {
+    // 当前身份可访问的菜单。
+    menus?: MenuNavigationItem[];
+  };
 }
 
+/**
+ * 展示登录页面。
+ * 协调表单提交、登录反馈及页面动画。
+ */
 const Login: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [mouse, setMouse] = useState({ x: 0, y: 0 });
@@ -498,6 +541,7 @@ const Login: React.FC = () => {
     useModel('@@initialState');
   const currentUser = initialState?.currentUser;
   useEffect(() => {
+    // 已经登录时直接跳转到目标页面。
     if (!loading && currentUser) {
       history.replace(
         getLoginReturnPath(
@@ -531,6 +575,10 @@ const Login: React.FC = () => {
     };
   }, []);
 
+  /**
+   * 触发角色对视。
+   * 控制插画人物相互注视的显示时段。
+   */
   const triggerLookAtEachOther = () => {
     setIsTyping(true);
     setLookingAtEachOther(true);
@@ -589,14 +637,22 @@ const Login: React.FC = () => {
     };
   }, [isTyping, lookingAtEachOther, mouse, passwordLen, showPassword]);
 
+  /**
+   * 提交登录表单。
+   * 认证成功后初始化菜单和字典，再进入可访问的首页。
+   */
   const handleSubmit = async (values: LoginFormValues) => {
     setSubmitting(true);
     try {
       const payload = { ...values };
+
+      // 为已填写的密码执行提交前处理。
       if (payload.password) {
         payload.password = MD5.hash(payload.password).toString();
       }
       const msg = await login(payload, { skipErrorHandler: true });
+
+      // 仅在登录成功后初始化用户和字典。
       if (authSuccess(msg)) {
         const version = sessionVersion();
         const identity = msg.data?.user_info ? msg : await fetchSession();
@@ -618,12 +674,17 @@ const Login: React.FC = () => {
             resourcePermissionFromResponse(menuResponse);
           dataPermissionEnabled = dataPermissionFromResponse(menuResponse);
           assertSession(version);
+
+          // 忽略上一次登录的字典结果。
           if (epoch !== dictionaryGeneration()) return;
+
+          // 首次登录必须获取完整字典。
           if (dictResponse.kind !== 'updated')
             throw new Error('初始化字典不能复用空快照');
           snapshot = dictResponse;
           dict = dictResponse.data;
         } catch (error) {
+          // 认证失效后清理本地身份。
           if (isAuthExpiredError(error)) {
             clearAuthState();
             message.error(getErrorMessage(error) || '登录已失效，请重新登录');
@@ -666,6 +727,8 @@ const Login: React.FC = () => {
   };
 
   const title = Settings.title || 'Eva Admin Pro';
+
+  // 会话初始化期间避免重复展示登录表单。
   if (loading || error || currentUser) return <AuthBootstrapStatus />;
 
   return (

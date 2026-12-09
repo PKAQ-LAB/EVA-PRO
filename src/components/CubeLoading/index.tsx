@@ -2,11 +2,17 @@ import type { CSSProperties } from 'react';
 import React from 'react';
 import styles from './index.module.css';
 
+/**
+ * 显示九宫格加载动画。
+ * 按顺序排列方块，让各格错峰缩放。
+ */
 export default function CubeLoading({
   className,
   style,
 }: {
+  // 附加样式类。
   className?: string;
+  // 附加样式。
   style?: CSSProperties;
 }) {
   return (

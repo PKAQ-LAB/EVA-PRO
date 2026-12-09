@@ -13,25 +13,43 @@ import type { AccountItem, RoleItem } from './data.d';
 import { grantAccountRoles } from './service';
 
 export interface RoleModalProps {
+  // 窗口是否打开。
   open: boolean;
+  // 本次操作的目标标识。
   targetId: string;
+  // 关闭当前窗口的回调。
   onClose: () => void;
+  // 候选角色集合。
   roles: RoleItem[];
+  // 当前操作的记录。
   currentItem: AccountItem | null;
+  // 是否正在读取详情。
   detailsLoading?: boolean;
+  // 详情读取失败信息。
   detailsError?: string;
+  // 重试读取详情的回调。
   onRetryDetails?: () => void;
+  // 是否正在加载角色。
   rolesLoading?: boolean;
+  // 角色加载失败信息。
   rolesError?: boolean;
+  // 重新读取角色的回调。
   onRetryRoles?: () => void;
 }
 
 interface TransferRecord {
+  // 条目的唯一键。
   key: string;
+  // 展示标题。
   title: string;
+  // 记录描述。
   description: string;
 }
 
+/**
+ * 管理用户角色授权。
+ * 回显已有角色并收集最终选中集合。
+ */
 const RoleModal: React.FC<RoleModalProps> = ({
   open,
   targetId,
@@ -65,6 +83,7 @@ const RoleModal: React.FC<RoleModalProps> = ({
     };
   }, [open, targetId]);
   useEffect(() => {
+    // 用户详情就绪后才回填角色选择。
     if (
       !open ||
       detailsLoading ||
@@ -96,8 +115,15 @@ const RoleModal: React.FC<RoleModalProps> = ({
     description: r.name,
   }));
 
+  /**
+   * 保存用户角色授权。
+   * 仅在当前目标和已有授权均已就绪时提交选中集合。
+   */
   const handleSubmit = async () => {
+    // 提交前确认仍有分配角色的资格。
     if (!canAction('grantRole')) return;
+
+    // 角色不可用或正在提交时禁止保存。
     if (unavailable || savingRef.current) return;
     const request = session.current;
     savingRef.current = true;
@@ -107,14 +133,20 @@ const RoleModal: React.FC<RoleModalProps> = ({
         targetId,
         selectedRoles.map((id) => ({ id })),
       );
+
+      // 忽略已关闭窗口或权限变更后的授权响应。
       if (request !== session.current || !canAction('grantRole')) return;
+
+      // 授权成功后通知外层刷新。
       if (res.success) {
         message.success('授权成功');
         onClose();
       } else message.error('授权失败，请重试');
     } catch {
+      // 仅向仍打开的授权窗口报告失败。
       if (request === session.current) message.error('授权失败，请重试');
     } finally {
+      // 旧请求不得解除新窗口的提交保护。
       if (request === session.current) {
         savingRef.current = false;
         setSaving(false);
@@ -122,7 +154,12 @@ const RoleModal: React.FC<RoleModalProps> = ({
     }
   };
 
+  /**
+   * 调整用户角色。
+   * 将穿梭框右侧的角色标识保存为本次授权选择。
+   */
   const onChange: TransferProps['onChange'] = (nextTargetKeys) => {
+    // 提交过程中不接受角色勾选变更。
     if (unavailable || savingRef.current) return;
     setSelectedRoles(nextTargetKeys.map(String));
   };
@@ -145,6 +182,7 @@ const RoleModal: React.FC<RoleModalProps> = ({
       keyboard={!saving}
       onOk={handleSubmit}
       onCancel={() => {
+        // 授权保存期间禁止关闭窗口。
         if (!savingRef.current) onClose();
       }}
       styles={{ body: { height: 456, padding: 0, overflowY: 'auto' } }}

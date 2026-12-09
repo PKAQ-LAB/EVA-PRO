@@ -25,13 +25,21 @@ import {
 import type { LocalRecord } from './data.d';
 
 interface Props {
+  // 当前记录集合。
   records: LocalRecord[];
+  // 是否正在加载。
   loading: boolean;
+  // 是否有操作尚未完成。
   busy: boolean;
+  // 发起新增的回调。
   onCreate: () => void;
+  // 打开只读详情的回调。
   onView: (record: LocalRecord) => void;
+  // 打开编辑窗口的回调。
   onEdit: (record: LocalRecord) => void;
+  // 删除选中项的回调。
   onDelete: (record: LocalRecord) => void;
+  // 刷新当前列表的回调。
   onRefresh: () => void;
 }
 const columns = [
@@ -44,6 +52,10 @@ const columns = [
   },
 ];
 
+/**
+ * 展示本地记录列表。
+ * 根据筛选、排序与分页状态组织当前可见行。
+ */
 export default function RecordList({
   records,
   loading,
@@ -75,6 +87,11 @@ export default function RecordList({
       table.setPageIndex(0);
     },
   });
+
+  /**
+   * 重置列表筛选。
+   * 恢复初始查询条件和分页位置。
+   */
   const reset = () => {
     search.reset();
     table.resetGlobalFilter();
@@ -82,6 +99,11 @@ export default function RecordList({
     table.resetSorting();
     table.setPageIndex(0);
   };
+
+  /**
+   * 换算列排序方向。
+   * 将表头状态映射为表格需要的排序标记。
+   */
   const sortOrder = (id: string) => {
     const sort = table.getColumn(id)?.getIsSorted();
     return sort === 'asc'

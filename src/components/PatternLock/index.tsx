@@ -10,16 +10,20 @@ export interface LockProps {
 }
 
 /**
- * 手势密码锁，封装 vendor PatternLock.js（MIT, Sudhanshu Yadav / Nimiq Foundation）
+ * 手势密码锁，封装 vendor PatternLock.js（MIT, Sudhanshu Yadav / Nimiq Foundation）。
+ * 将手势绘制绑定到当前挂载的容器。
  */
 const Lock: React.FC<LockProps> = ({ lock, onChange }) => {
   const holderRef = useRef<HTMLDivElement>(null);
   const instanceRef = useRef<InstanceType<typeof PatternLock> | null>(null);
 
   useEffect(() => {
+    // 容器尚未挂载时不创建图案锁。
     if (!holderRef.current) return;
     const inst = new PatternLock(holderRef.current, { enableSetPattern: true });
     instanceRef.current = inst;
+
+    // 已提供图案时启用匹配校验。
     if (lock) {
       inst.checkForPattern(
         lock,
@@ -34,6 +38,7 @@ const Lock: React.FC<LockProps> = ({ lock, onChange }) => {
   }, []);
 
   useEffect(() => {
+    // 将更新后的图案同步到现有实例。
     if (instanceRef.current && lock) instanceRef.current.setPattern(lock);
   }, [lock]);
 

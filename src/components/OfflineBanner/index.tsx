@@ -2,6 +2,10 @@ import { getIntl } from '@umijs/max';
 import { Alert } from 'antd';
 import { useSyncExternalStore } from 'react';
 
+/**
+ * 订阅在线变化。
+ * 注册网络恢复与断开事件并返回取消监听方法。
+ */
 const subscribeOnlineStatus = (callback: () => void) => {
   window.addEventListener('online', callback);
   window.addEventListener('offline', callback);
@@ -11,9 +15,17 @@ const subscribeOnlineStatus = (callback: () => void) => {
   };
 };
 
+/**
+ * 读取浏览器联网状态。
+ * 为离线提示提供当前网络快照。
+ */
 const getOnlineStatus = () =>
   typeof navigator === 'undefined' ? true : navigator.onLine;
 
+/**
+ * 展示离线提示。
+ * 跟随联网状态决定是否提示网络中断。
+ */
 const OfflineBanner: React.FC = () => {
   const isOnline = useSyncExternalStore(
     subscribeOnlineStatus,
@@ -21,6 +33,7 @@ const OfflineBanner: React.FC = () => {
     () => true,
   );
 
+  // 网络可用时隐藏离线提示。
   if (isOnline) return null;
 
   return (

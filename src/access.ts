@@ -8,8 +8,17 @@ import {
   type ResourcePermissionUser,
 } from '@/utils/resourcePermission';
 
+/**
+ * 组装页面访问能力。
+ * 从当前用户提取管理员、登录日志和菜单动作的判断入口。
+ */
 export default function access(
-  initialState: { currentUser?: ResourcePermissionUser } | undefined,
+  initialState:
+    | {
+        // 当前登录用户。
+        currentUser?: ResourcePermissionUser;
+      }
+    | undefined,
 ) {
   const { currentUser } = initialState ?? {};
   return {

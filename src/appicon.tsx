@@ -33,6 +33,10 @@ const staticIconMap: Record<string, React.ReactNode> = {
   'usergroup-add': <UsergroupAddOutlined />,
 };
 
+/**
+ * 转换图标组件名。
+ * 去掉主题后缀并将分隔词拼成线框图标名称。
+ */
 const toComponentName = (name: string) =>
   `${name
     .replace(/(Outlined|Filled|TwoTone)$/u, '')
@@ -42,7 +46,12 @@ const toComponentName = (name: string) =>
     .join('')}Outlined`;
 
 const IconMap = new Proxy(staticIconMap, {
+  /**
+   * 读取菜单图标。
+   * 优先使用静态映射，再按组件名查找图标库。
+   */
   get(target, prop: string) {
+    // 优先返回预设图标。
     if (prop in target) return target[prop];
     const Icon = (
       AntIcons as Record<string, React.ComponentType<AntdIconProps>>

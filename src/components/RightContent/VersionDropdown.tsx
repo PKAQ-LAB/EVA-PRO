@@ -11,10 +11,18 @@ const versionItems: MenuProps['items'] = [
   { key: 'https://v1-pro.ant.design', label: 'v1' },
 ];
 
+/**
+ * 打开历史版本。
+ * 在独立标签页访问所选版本并隔离来源窗口。
+ */
 const onVersionClick: MenuProps['onClick'] = ({ key }) => {
   window.open(key, '_blank', 'noopener,noreferrer');
 };
 
+/**
+ * 展示历史版本入口。
+ * 把版本链接组织为顶栏下拉菜单。
+ */
 export const VersionDropdown: React.FC = () => {
   const { styles } = useHeaderActionStyles();
   return (

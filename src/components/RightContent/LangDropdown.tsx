@@ -6,7 +6,15 @@ import { useMemo } from 'react';
 import HeaderDropdown from '../HeaderDropdown';
 import useHeaderActionStyles from './style';
 
-const localeLabelMap: Record<string, { emoji: string; label: string }> = {
+const localeLabelMap: Record<
+  string,
+  {
+    // 展示图标。
+    emoji: string;
+    // 选项显示文本。
+    label: string;
+  }
+> = {
   'zh-CN': { emoji: '🇨🇳', label: '简体中文' },
   'zh-TW': { emoji: '🇭🇰', label: '繁體中文' },
   'en-US': { emoji: '🇺🇸', label: 'English' },
@@ -17,18 +25,28 @@ const localeLabelMap: Record<string, { emoji: string; label: string }> = {
   'bn-BD': { emoji: '🇧🇩', label: 'বাংলা' },
 };
 
+/**
+ * 切换界面语言。
+ * 把选中的语言键交给国际化模块。
+ */
 const onLangClick: MenuProps['onClick'] = ({ key }) => {
+  // 从语言菜单键中提取目标语言。
   if (key.startsWith('lang-')) {
     setLocale(key.replace('lang-', ''), false);
   }
 };
 
+/**
+ * 显示语言菜单。
+ * 让用户从顶栏选择界面语言。
+ */
 export const LangDropdown: React.FC = () => {
   const { styles } = useHeaderActionStyles();
   const allLocales = useMemo(() => getAllLocales(), []);
   const currentLocale = getLocale();
   const supportLocales = allLocales.filter((l) => l in localeLabelMap);
 
+  // 只有一种语言时隐藏切换入口。
   if (supportLocales.length <= 1) {
     return null;
   }

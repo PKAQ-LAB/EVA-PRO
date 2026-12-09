@@ -4,15 +4,26 @@ import type { RolePostItem } from '../data.d';
 import { queryRolePosts } from '../service';
 
 interface Props {
+  // 当前编辑上下文标识。
   identity: string;
+  // 已选岗位标识集合。
   value: string[];
+  // 取值变化通知。
   onChange: (ids: string[]) => void;
+  // 选择有效性变化通知。
   onValidChange: (valid: boolean) => void;
+  // 是否只允许查看。
   readOnly: boolean;
+  // 是否禁止交互。
   disabled: boolean;
+  // 是否仍在等待上级资料。
   waiting: boolean;
 }
 
+/**
+ * 选择角色数据岗位。
+ * 读取可选岗位并核验已保存的岗位是否仍然有效。
+ */
 export default function RolePosts({
   identity,
   value,
@@ -31,14 +42,23 @@ export default function RolePosts({
     setRows([]);
     setError(false);
     setLoading(true);
+
+    // 角色资料就绪后再读取候选岗位。
     if (!waiting) {
       void queryRolePosts()
         .then((res) => {
+          // 无效岗位响应不能作为空列表使用。
           if (res.success !== true || !Array.isArray(res.data))
             throw new Error('岗位列表不可用');
           const seen = new Set<string>();
+
+          /**
+           * 展开候选节点。
+           * 递归提取各层选项以便按标识查找。
+           */
           const flatten = (nodes: RolePostItem[]): RolePostItem[] =>
             nodes.flatMap((node) => {
+              // 岗位标识必须有效且不可重复。
               if (
                 typeof node.id !== 'string' ||
                 !/^[1-9]\d*$/.test(node.id) ||
@@ -52,12 +72,16 @@ export default function RolePosts({
               ];
             });
           const next = flatten(res.data);
+
+          // 只回填当前请求得到的岗位。
           if (active) setRows(next);
         })
         .catch(() => {
+          // 组件已卸载时忽略岗位加载错误。
           if (active) setError(true);
         })
         .finally(() => {
+          // 仅为有效的岗位面板结束加载。
           if (active) setLoading(false);
         });
     }
@@ -67,6 +91,11 @@ export default function RolePosts({
   }, [identity, retry, waiting]);
 
   const selectedKey = JSON.stringify(value);
+
+  /**
+   * 判断岗位是否可选。
+   * 正常或内置只读岗位可作为范围，锁定岗位不可选。
+   */
   const eligible = (row: RolePostItem) =>
     row.frozen === 0 || row.frozen === 9999;
   const invalid = value.filter(
@@ -140,6 +169,7 @@ export default function RolePosts({
                     selectedRowKeys: value,
                     checkStrictly: true,
                     onChange: (keys) => {
+                      // 仅在可编辑时提交所选岗位标识。
                       if (!disabled) onChange(keys.map(String));
                     },
                     getCheckboxProps: (row) => ({

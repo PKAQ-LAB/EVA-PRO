@@ -2,7 +2,9 @@ import { Select, type SelectProps, Spin } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 export interface DebounSelectorOption {
+  // 列表项的显示文本。
   label: React.ReactNode;
+  // 当前取值。
   value: string | number;
   [k: string]: unknown;
 }
@@ -33,6 +35,7 @@ function DebounSelector<V = unknown>({
   // 卸载时清理悬挂的 timer，避免在 unmount 后触发 setState
   useEffect(
     () => () => {
+      // 离开组件后取消待发搜索。
       if (timerRef.current) clearTimeout(timerRef.current);
     },
     [],
@@ -40,6 +43,7 @@ function DebounSelector<V = unknown>({
 
   const debounceFetcher = useMemo(() => {
     return (keyword: string) => {
+      // 合并连续输入，只保留最后一次搜索。
       if (timerRef.current) clearTimeout(timerRef.current);
       timerRef.current = setTimeout(() => {
         fetchRef.current += 1;
@@ -53,6 +57,7 @@ function DebounSelector<V = unknown>({
             setOptions(newOptions);
           })
           .finally(() => {
+            // 仅由最新搜索结束加载状态。
             if (fetchId === fetchRef.current) setFetching(false);
           });
       }, debounceTimeout);

@@ -2,6 +2,10 @@ import { Link, useIntl } from '@umijs/max';
 import { Button, Card, Result } from 'antd';
 import React from 'react';
 
+/**
+ * 展示未找到页面。
+ * 为无匹配路由的访问提供返回入口。
+ */
 const Exception404: React.FC = () => {
   const intl = useIntl();
   return (
