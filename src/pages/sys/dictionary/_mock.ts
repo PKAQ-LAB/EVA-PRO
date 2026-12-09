@@ -65,7 +65,7 @@ export default {
   'POST /api/sys/dictionary/edit': (_req: Request, res: Response) => {
     res.send({ success: true });
   },
-  'GET /api/sys/dictionary/del/:id': (_req: Request, res: Response) => {
+  'POST /api/sys/dictionary/del/:id': (_req: Request, res: Response) => {
     res.send({ success: true });
   },
 };

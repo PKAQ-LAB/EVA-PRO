@@ -50,7 +50,7 @@ export const editDict = (data: Partial<DictItem>) =>
   });
 
 export const deleteDict = (id: string) =>
-  http.get<MutationResult>(APIS.DICT_DEL, id);
+  http.del<MutationResult>(`${APIS.DICT_DEL}/${encodeURIComponent(id)}`);
 
 function normalizeDict(row: DictItem & Record<string, unknown>): DictItem {
   return {

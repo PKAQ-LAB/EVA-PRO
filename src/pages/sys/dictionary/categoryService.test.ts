@@ -58,5 +58,8 @@ it('list保平数组/真bool/remark；get同ID两分类携原query，写白名�
     'category',
   );
   await deleteDict('7');
-  expect(request).toHaveBeenLastCalledWith(`${APIS.DICT_DEL}/7`);
+  expect(request).toHaveBeenLastCalledWith(`${APIS.DICT_DEL}/7`, {
+    method: 'POST',
+    data: undefined,
+  });
 });
