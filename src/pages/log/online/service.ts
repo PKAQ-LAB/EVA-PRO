@@ -2,14 +2,20 @@ import APIS from '@/apis';
 import http from '@/utils/http';
 
 export interface OnlineUserItem {
-  id: string | number;
+  sessionId: string;
   account?: string;
   device?: string;
   version?: string;
   loginTime?: string | number;
   issuedAt?: string | number;
   expireAt?: string | number;
-  token?: string;
+  ip?: string;
+  deviceModel?: string;
+  osName?: string;
+  osVersion?: string;
+  browserName?: string;
+  browserVersion?: string;
+  lastActiveAt?: string | number;
 }
 
 export interface OnlineUserListResponse {

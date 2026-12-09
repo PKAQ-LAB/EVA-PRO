@@ -3,7 +3,7 @@ import {
   type ProColumns,
   ProTable,
 } from '@ant-design/pro-components';
-import { App, Button, Descriptions, Drawer } from 'antd';
+import { Button, Descriptions, Drawer } from 'antd';
 import React from 'react';
 import { useRecordView, viewRow } from '@/components/RecordView';
 import {
@@ -20,11 +20,18 @@ const fmt = formatLogTime;
 
 const OnlinePage: React.FC = () => {
   const canAction = useMenuAccess('/log/online');
-  const view = useRecordView<Omit<OnlineUserItem, 'token'>>();
+  const view = useRecordView<OnlineUserItem>();
   const showMetadata = (record: OnlineUserItem) => {
     if (!canAction('read')) return;
     view.show({
-      id: record.id,
+      sessionId: record.sessionId,
+      ip: record.ip,
+      deviceModel: record.deviceModel,
+      osName: record.osName,
+      osVersion: record.osVersion,
+      browserName: record.browserName,
+      browserVersion: record.browserVersion,
+      lastActiveAt: record.lastActiveAt,
       account: record.account,
       device: record.device,
       version: record.version,
@@ -33,18 +40,6 @@ const OnlinePage: React.FC = () => {
       expireAt: record.expireAt,
     });
   };
-  const { message } = App.useApp();
-
-  const copyToken = async (token?: string) => {
-    if (!token || !canAction('list')) return;
-    try {
-      await navigator.clipboard.writeText(token);
-      message.success('token 已复制到剪贴板');
-    } catch {
-      message.error('复制失败，请重新尝试');
-    }
-  };
-
   const columns: ProColumns<OnlineUserItem>[] = [
     textColumn<OnlineUserItem>('用户名', 'account', 180),
     { ...textColumn<OnlineUserItem>('设备', 'device', 180), search: false },
@@ -74,34 +69,8 @@ const OnlinePage: React.FC = () => {
       render: (_, record) => <TextCell text={fmt(record.expireAt)} />,
     },
     {
-      title: 'token',
-      dataIndex: 'token',
+      ...textColumn<OnlineUserItem>('会话编号', 'sessionId', 240),
       search: false,
-      width: 320,
-      render: (_, record) => (
-        <div
-          data-no-row-view
-          style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}
-        >
-          <span
-            style={{
-              minWidth: 0,
-              overflow: 'hidden',
-              whiteSpace: 'nowrap',
-              textOverflow: 'ellipsis',
-            }}
-          >
-            {record.token}
-          </span>
-          <Button
-            type="link"
-            style={{ padding: 0, flexShrink: 0, whiteSpace: 'nowrap' }}
-            onClick={() => copyToken(record.token)}
-          >
-            复制到剪贴板
-          </Button>
-        </div>
-      ),
     },
     {
       title: '操作',
@@ -137,7 +106,7 @@ const OnlinePage: React.FC = () => {
         defaultSize="small"
         columns={columns}
         headerTitle="在线用户名单"
-        rowKey="id"
+        rowKey="sessionId"
         rowSelection={{}}
         request={async (params) => {
           if (!canAction('list')) return { data: [], total: 0, success: false };
@@ -145,7 +114,7 @@ const OnlinePage: React.FC = () => {
           if (!canAction('list')) return { data: [], total: 0, success: false };
           return {
             data: res?.data ?? [],
-            total: res?.total ?? 0,
+            total: res?.total ?? res?.data?.length ?? 0,
             success: res?.success ?? true,
           };
         }}
@@ -166,6 +135,28 @@ const OnlinePage: React.FC = () => {
       >
         {view.data && (
           <Descriptions column={1} size="small" bordered>
+            <Descriptions.Item label="会话编号">
+              {view.data.sessionId}
+            </Descriptions.Item>
+            <Descriptions.Item label="最近活动">
+              {fmt(view.data.lastActiveAt)}
+            </Descriptions.Item>
+            <Descriptions.Item label="IP 地址">
+              {view.data.ip || '—'}
+            </Descriptions.Item>
+            <Descriptions.Item label="设备型号">
+              {view.data.deviceModel || '—'}
+            </Descriptions.Item>
+            <Descriptions.Item label="操作系统">
+              {[view.data.osName, view.data.osVersion]
+                .filter(Boolean)
+                .join(' ') || '—'}
+            </Descriptions.Item>
+            <Descriptions.Item label="浏览器">
+              {[view.data.browserName, view.data.browserVersion]
+                .filter(Boolean)
+                .join(' ') || '—'}
+            </Descriptions.Item>
             <Descriptions.Item label="用户名">
               {view.data.account}
             </Descriptions.Item>

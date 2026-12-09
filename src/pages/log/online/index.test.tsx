@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { App, ConfigProvider } from 'antd';
 import type { ReactNode } from 'react';
 import { expect, it, vi } from 'vitest';
@@ -10,12 +10,12 @@ vi.mock('@ant-design/pro-components', async () => ({
   PageContainer: ({ children }: { children: ReactNode }) => children,
   ProTable: (await import('@ant-design/pro-components/es/table')).default,
 }));
-it('在线记录双击仅展示已读元数据，token/复制区域不触发查看且无详情请求', async () => {
+it('在线记录双击仅展示已读元数据，敏感字段不渲染且无详情请求', async () => {
   mocks.request.mockResolvedValue({
     success: true,
     data: [
       {
-        id: 'online-a',
+        sessionId: 'online-a',
         account: 'QA_ONLINE',
         device: '测试设备',
         version: 'fixture-v1',
@@ -35,16 +35,8 @@ it('在线记录双击仅展示已读元数据，token/复制区域不触发查�
     </ConfigProvider>,
   );
   await screen.findByText('QA_ONLINE');
-  const secret = screen.getByText('SECRET_SENTINEL');
-  fireEvent.mouseEnter(secret);
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 180));
-  });
-  expect(screen.queryByRole('tooltip')).toBeNull();
-  expect(secret.closest('[title]')).toBeNull();
-  fireEvent.doubleClick(secret);
-  fireEvent.doubleClick(screen.getByRole('button', { name: '复制到剪贴板' }));
-  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByText('SECRET_SENTINEL')).toBeNull();
+  expect(screen.queryByRole('button', { name: '复制到剪贴板' })).toBeNull();
   const requests = mocks.request.mock.calls.length;
   fireEvent.doubleClick(screen.getByText('QA_ONLINE'));
   const dialog = await screen.findByRole('dialog');
