@@ -77,6 +77,12 @@ Language : [English](./README.md) | 简体中文
 
 ## 使用
 
+### EVA 网页认证
+
+本分支固定使用 JWT，后端启用 `eva-web-auth-jwt`。执行 `pnpm build` 即可构建，无需认证模式开关。浏览器通过同源 `/api` 代理管理 HttpOnly Cookie。代理须保留 Cookie、Set-Cookie、X-EVA-Request、X-EVA-Auth-Rejected 与 X-EVA-Version。
+
+收到认证拒绝标记并确认当前凭据失效后，使用 `POST /api/auth/getAlpha` 合并刷新。只有启动时的 `GET /api/auth/session` 自动重试一次。业务读取和写入由用户重新执行，避免共享 Cookie 身份变更导致跨账号重放。开发 Mock 的访问凭据有效期为 60 秒。
+
 ### 开始使用
 
 克隆或下载本项目到本地：

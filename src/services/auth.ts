@@ -1,4 +1,4 @@
-import { needsSessionCheck, recheckSharedSession, SharedSessionLost } from '@/utils/sessionRecovery';
+import { needsSessionCheck, SharedSessionLost } from '@/utils/sessionRecovery';
 import { request } from '@umijs/max';
 import {
   assertSession,
@@ -9,7 +9,7 @@ import {
   sessionVersion,
   withSessionLock,
 } from '@/utils/authState';
-import { recordRotation } from '@/utils/tokenRefresh';
+import { recheckLogoutSession } from '@/utils/tokenRefresh';
 
 export interface AuthLoginParams {
   account?: string;
@@ -25,8 +25,6 @@ export interface AuthLoginResult {
   message?: string;
   data?: {
     user_info?: Record<string, unknown>;
-    rotateAt?: number;
-    generation?: number;
   };
 }
 
@@ -39,13 +37,9 @@ export function authSuccess(result: AuthLoginResult) {
 }
 
 export async function fetchSession() {
-  const version = sessionVersion();
   const result = await request<AuthLoginResult>('/api/auth/session', {
     method: 'GET',
     skipErrorHandler: true,
-  }).catch(error => {
-    if (!needsSessionCheck(error)) throw error;
-    return recheckSharedSession(version);
   });
   if (
     !authSuccess(result) ||
@@ -56,7 +50,6 @@ export async function fetchSession() {
   ) {
     throw new Error('登录状态初始化响应无效');
   }
-  recordRotation(result.data.rotateAt, result.data.generation);
   return result;
 }
 
@@ -74,7 +67,6 @@ export function login(
     if (authSuccess(result)) {
       localStorage.removeItem(pendingLogoutKey);
       sessionChanged();
-      recordRotation(result.data?.rotateAt, result.data?.generation);
     }
     return result;
   });
@@ -100,7 +92,7 @@ async function revokePendingLogout() {
       }
       if (attempt) throw error;
       try {
-        await recheckSharedSession(version);
+        await recheckLogoutSession(version);
       } catch (probeError) {
         if (probeError instanceof SharedSessionLost) break;
         throw probeError;

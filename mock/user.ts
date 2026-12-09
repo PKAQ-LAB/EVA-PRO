@@ -15,15 +15,34 @@ const getAccess = () => {
   return access;
 };
 
-const sessions = new Map<string, string>();
-const cookieName = 'eva_dev_session';
+const sessions = new Map<string, {account: string; refresh: string; expires: number}>();
+const refreshKeys = new Map<string, string>();
+const cookieName = 'eva_dev_access';
+const refreshName = 'eva_dev_refresh';
 const cookieOptions = { httpOnly: true, sameSite: 'lax' as const, path: '/api' };
-const sessionKey = (req: Request) => req.headers.cookie?.split(';').map((v) => v.trim())
-  .find((v) => v.startsWith(cookieName + '='))?.slice(cookieName.length + 1) || '';
+const sessionKey = (req: Request, name = cookieName) => req.headers.cookie?.split(';').map((v) => v.trim())
+  .find((v) => v.startsWith(name + '='))?.slice(name.length + 1) || '';
+function revoke(req: Request) {
+  const key = refreshKeys.get(sessionKey(req, refreshName)) ?? sessionKey(req);
+  const session = sessions.get(key);
+  if (session) refreshKeys.delete(session.refresh);
+  sessions.delete(key);
+}
+function issue(req: Request, res: Response, account: string) {
+  revoke(req);
+  const key = randomUUID();
+  const refresh = randomUUID();
+  sessions.set(key, { account, refresh, expires: Date.now() + 60000 });
+  refreshKeys.set(refresh, key);
+  res.cookie(refreshName, refresh,cookieOptions);
+  res.cookie(cookieName,key,cookieOptions);
+}
 function identity(req: Request, res: Response) {
-  const account = sessions.get(sessionKey(req));
-  if (!account) res.status(401).send({ success: false, code: '0x000-00005' });
-  return account;
+  const session = sessions.get(sessionKey(req));
+  if (session && session.expires > Date.now()) return session.account;
+  res.setHeader('X-EVA-Auth-Rejected', '1');
+  res.send({ success: false, code: '0x000-00005' });
+  return undefined;
 }
 
 // 代码中会兼容本地 service mock 以及部署站点的静态数据
@@ -102,10 +121,8 @@ export default {
     const ADMIN_MD5 = '0192023a7bbd73250516f069df18b500';
     const USER_MD5 = '0a791842f52a0d33b25c4b62fcefa125';
     if ((account === 'admin' && password === ADMIN_MD5) || (account === 'user' && password === USER_MD5)) {
-      const key = randomUUID();
-      sessions.delete(sessionKey(req));
-      sessions.set(key, account);
-      res.cookie(cookieName, key, cookieOptions).send({ success: true, data: { user_info: { account, access: account } } });
+      issue(req, res, account);
+      res.send({ success: true, data: { user_info: { account, access: account } } });
       return;
     }
     res.status(401).send({ success: false, message: '账号或密码错误' });
@@ -114,16 +131,17 @@ export default {
     const account = identity(req, res);
     if (account) res.send({ success: true, data: { user_info: { account, access: account } } });
   },
-  'POST /api/auth/rotate': (req: Request, res: Response) => {
-    const account = identity(req, res);
-    if (!account) return;
-    const key = randomUUID();
-    sessions.delete(sessionKey(req));
-    sessions.set(key, account);
-    res.cookie(cookieName, key, cookieOptions).send({ success: true });
+  'POST /api/auth/getAlpha': (req: Request, res: Response) => {
+    if (req.headers['x-eva-request'] !== '1') return res.sendStatus(403);
+    const session = sessions.get(refreshKeys.get(sessionKey(req, refreshName)) ?? '');
+    if (!session) return res.send({ success: false, code: '0x000-00005' });
+    if (session.expires > Date.now()) return res.status(409).send({ success: false, code: '0x000-00005' });
+    issue(req, res, session.account);
+    return res.send({ success: true });
   },
   'POST /api/auth/logout': (req: Request, res: Response) => {
-    sessions.delete(sessionKey(req));
+    revoke(req);
+    res.clearCookie(refreshName, cookieOptions);
     res.clearCookie(cookieName, cookieOptions).send({ success: true });
   },
   // 远程菜单：暴露 sys / log / dev 三大块

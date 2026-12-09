@@ -41,7 +41,7 @@ it('账号切换后拒绝迟到的成功响应和认证失败', async () => {
   expect(fetch).not.toHaveBeenCalled();
 });
 
-it('旧 ID 的写请求以当前 Cookie 复核，即使恢复也不自动重放', async () => {
+it('标记明确的写请求以当前 Cookie 复核，即使恢复也不自动重放', async () => {
   vi.stubGlobal(
     'fetch',
     vi.fn(
@@ -57,7 +57,14 @@ it('旧 ID 的写请求以当前 Cookie 复核，即使恢复也不自动重放'
   const config = prepare({ url: '/api/sys/account', method: 'POST' });
   const response = { config, data: expired, status: 200, headers: {} };
   expect(await success(response)).toBe(response);
-  const error = { config, response: { status: 401 } };
+  const error = {
+    config,
+    response: {
+      status: 401,
+      data: expired,
+      headers: { 'x-eva-auth-rejected': '1' },
+    },
+  };
   await expect(failure(error)).rejects.toThrow('重新执行');
   expect(fetch).toHaveBeenCalledExactlyOnceWith(
     '/api/auth/session',
@@ -79,7 +86,7 @@ it('资源禁用和普通服务故障不会刷新或重放写入', async () => {
   expect(mocks.request).not.toHaveBeenCalled();
 });
 
-it('主线过期直接进入错误链，不调用刷新端点', async () => {
+it('无认证拒绝标记时直接进入错误链，不调用刷新端点', async () => {
   const config = prepare({ url: '/api/auth/session', method: 'GET' });
   const response = { config, status: 200, data: expired };
   expect(await success(response)).toBe(response);
@@ -97,6 +104,7 @@ it('HTTP 401 复核成功后仍不跨身份重放业务请求', async () => {
   );
   const response = {
     status: 401,
+    headers: { 'x-eva-auth-rejected': '1' },
     data: {
       success: false,
       code: '0x000-00005',

@@ -10,19 +10,18 @@ import {
   redirectToLogin,
   sessionVersion,
 } from '@/utils/authState';
-import { dictionaryGeneration } from '@/utils/dictionaryState';
-import { trimRequestPayload } from '@/utils/requestPayload';
-import {
-  needsSessionCheck,
-  recheckSharedSession,
-  SessionRequestInterrupted,
-  SharedSessionLost,
-} from '@/utils/sessionRecovery';
 import {
   apiPath,
   replayRequest,
   webRequestHeaders,
-} from '@/utils/tokenRefresh';
+} from '@/utils/authTransport';
+import { dictionaryGeneration } from '@/utils/dictionaryState';
+import { trimRequestPayload } from '@/utils/requestPayload';
+import {
+  SessionRequestInterrupted,
+  SharedSessionLost,
+} from '@/utils/sessionRecovery';
+import { recoverRejected, renewalPath } from '@/utils/tokenRefresh';
 import { sessionVersions } from '@/utils/versionSync';
 import defaultSettings from '../config/defaultSettings';
 
@@ -52,11 +51,7 @@ type RetryableRequestOptions = RequestOptions & {
   _retryCount?: number;
 };
 
-const authRequestPaths = [
-  '/api/auth/login',
-  '/api/auth/logout',
-  '/api/auth/rotate',
-];
+const authRequestPaths = ['/api/auth/login', '/api/auth/logout', renewalPath];
 
 function observeBusinessVersion(
   config: RequestOptions,
@@ -252,6 +247,11 @@ export const errorConfig: RequestConfig = {
         const config = response?.config;
         if (config?._sessionVersion !== undefined)
           assertSession(config._sessionVersion);
+        const path = config && apiPath(config);
+        if (path && !authRequestPaths.includes(path) && !logoutPending()) {
+          const recovery = recoverRejected(config, response);
+          if (recovery) return recovery;
+        }
         if (config) observeBusinessVersion(config, response);
         return response;
       },
@@ -266,17 +266,12 @@ export const errorConfig: RequestConfig = {
         if (
           config &&
           path &&
-          path !== '/api/auth/session' &&
+          error.response &&
           !authRequestPaths.includes(path) &&
-          !logoutPending() &&
-          needsSessionCheck(error)
+          !logoutPending()
         ) {
-          const version = config._sessionVersion ?? sessionVersion();
-          await recheckSharedSession(version);
-          assertSession(version);
-          // HttpOnly Cookie 对脚本不可见，恢复响应也没有租户或设备编号。
-          // 中止原操作，避免在另一个仍然有效的身份下重新读取或写入。
-          throw new SessionRequestInterrupted();
+          const recovery = recoverRejected(config, error.response);
+          if (recovery) return recovery;
         }
         if (config && error?.response)
           observeBusinessVersion(config, error.response);

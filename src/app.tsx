@@ -56,7 +56,6 @@ import {
   resourcePermissionFromResponse,
 } from '@/utils/resourcePermission';
 import { printANSI } from '@/utils/screenlog';
-import { watchSessionActivity } from '@/utils/tokenRefresh';
 import defaultSettings from '../config/defaultSettings';
 import { errorConfig } from './requestErrorConfig';
 
@@ -348,7 +347,6 @@ export const layout: RunTimeLayoutConfig = ({
         return <AuthBootstrapStatus />;
       return (
         <>
-          <ActiveSession />
           <DictionarySync />
           <ConfigProvider
             variant={
@@ -401,11 +399,6 @@ export const layout: RunTimeLayoutConfig = ({
 export const request: RequestConfig = {
   ...errorConfig,
 };
-
-function ActiveSession() {
-  React.useEffect(watchSessionActivity, []);
-  return null;
-}
 
 function SessionEvents() {
   React.useEffect(() => {

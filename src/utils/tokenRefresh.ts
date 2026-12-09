@@ -1,116 +1,138 @@
 import type { RequestOptions } from '@@/plugin-request/request';
-import { request } from '@umijs/max';
 import {
   assertSession,
+  isAuthExpiredCode,
   logoutPending,
+  redirectToLogin,
   sessionVersion,
   withSessionLock,
 } from './authState';
-import { needsSessionCheck, recheckSharedSession } from './sessionRecovery';
+import {
+  type AuthResponse,
+  apiPath,
+  replayRequest,
+  webRequestHeaders,
+} from './authTransport';
+import {
+  SessionRequestInterrupted,
+  SharedSessionLost,
+} from './sessionRecovery';
 
-export const webRequestHeaders = { 'X-EVA-Request': '1' };
+export const renewalPath = '/api/auth/getAlpha';
+let pending: { version: string; task: Promise<void> } | undefined;
 
-export function apiPath(config: RequestOptions): string | undefined {
-  if (!config.url) return;
-  const base = new URL(config.baseURL || '/', window.location.origin);
-  if (base.origin !== window.location.origin) return;
-  const target = new URL(config.url, base);
-  if (target.origin === base.origin && target.pathname.startsWith('/api/'))
-    return target.pathname;
-  return undefined;
+function checkCurrent(version: string) {
+  assertSession(version);
+  if (logoutPending()) throw new Error('已退出登录');
 }
 
-export async function replayRequest(config: RequestOptions) {
-  const { url, ...options } = config;
-  // 响应拦截器的调用方仍需解析一次 Axios 响应。
-  if (!url) throw new Error('请求缺少 URL');
-  return request(url, {
-    ...options,
-    getResponse: true,
-    skipErrorHandler: true,
-  });
+function expired(): never {
+  redirectToLogin();
+  throw new SharedSessionLost();
 }
 
-const rotationKey = 'eva.session.rotateAt';
-const interval = 10 * 60 * 1000;
-type RotationSchedule = { version: string; generation: number; at: number };
-function rotationSchedule(): RotationSchedule | undefined {
-  try {
-    const schedule = JSON.parse(
-      localStorage.getItem(rotationKey) || 'null',
-    ) as RotationSchedule | null;
-    if (schedule?.version === sessionVersion() && Number.isFinite(schedule.at))
-      return schedule;
-  } catch {
-    // 非法或旧版计划在下一次服务端会话验证后覆盖。
-  }
-  return undefined;
-}
-
-export function recordRotation(rotateAt?: number, generation = 0) {
-  if (generation < (rotationSchedule()?.generation ?? 0)) return;
-  localStorage.setItem(
-    rotationKey,
-    JSON.stringify({
-      version: sessionVersion(),
-      generation,
-      at: Number.isFinite(rotateAt) ? rotateAt : Date.now() + interval,
-    }),
+function rejected(response: AuthResponse) {
+  return (
+    (response.status === 200 || response.status === 401) &&
+    response.data?.success === false &&
+    response.data.code === '0x000-00005' &&
+    (response.headers?.['x-eva-auth-rejected'] ??
+      response.headers?.['X-EVA-Auth-Rejected']) === '1'
   );
 }
 
-export function watchSessionActivity() {
-  let busy = false;
-  let retryAfter = 0;
-  const due = () =>
-    !logoutPending() && Date.now() >= (rotationSchedule()?.at ?? Infinity);
-  const activity = (event: Event) => {
-    if (!event.isTrusted || busy || Date.now() < retryAfter || !due()) return;
-    busy = true;
-    const version = sessionVersion();
-    void withSessionLock(async () => {
-      assertSession(version);
-      if (!due()) return;
-      // 即使连接中断，服务端也可能已完成轮换；只读确认，避免重复提交。
-      const response = await fetch('/api/auth/rotate', {
-        method: 'POST',
-        credentials: 'same-origin',
-        redirect: 'error',
-        headers: webRequestHeaders,
-        signal: AbortSignal.timeout(8000),
-      }).catch(() => undefined);
-      const payload = await response?.json().catch(() => undefined);
-      assertSession(version);
-      if (
-        response?.ok &&
-        (payload?.success === true ||
-          (payload?.success === undefined && payload?.code === '0000'))
-      ) {
-        recordRotation(payload.data?.rotateAt, payload.data?.generation);
-        return;
-      }
-      if (
-        !response ||
-        response.ok ||
-        needsSessionCheck({
-          response: { status: response.status, data: payload },
-        })
-      ) {
-        const snapshot = await recheckSharedSession(version);
-        assertSession(version);
-        recordRotation(snapshot.data?.rotateAt, snapshot.data?.generation);
-      }
+// 使用原生请求隔离恢复流程，避免再次触发业务拦截器或网络重试。
+async function exchange(
+  version: string,
+  action: 'probe' | 'refresh' | 'logoutProbe',
+) {
+  const refresh = action === 'refresh';
+  const check = action === 'logoutProbe' ? assertSession : checkCurrent;
+  check(version);
+  const response = await fetch(refresh ? renewalPath : '/api/auth/session', {
+    method: refresh ? 'POST' : 'GET',
+    headers: refresh ? webRequestHeaders : undefined,
+    credentials: 'same-origin',
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(8000),
+  });
+  const data = await response.json().catch(() => undefined);
+  check(version);
+  if (response.status >= 500) throw new Error('认证服务暂时不可用');
+  if (refresh && response.status === 409) return false;
+  if (response.ok && data?.success === true) {
+    const user = data.data?.user_info;
+    if (
+      refresh ||
+      (user &&
+        typeof user === 'object' &&
+        !Array.isArray(user) &&
+        Object.keys(user).length)
+    )
+      return true;
+  }
+  if (
+    !refresh &&
+    rejected({
+      status: response.status,
+      data,
+      headers: {
+        'x-eva-auth-rejected': response.headers.get('x-eva-auth-rejected'),
+      },
     })
-      .catch(() => {})
-      .finally(() => {
-        retryAfter = Date.now() + 30000;
-        busy = false;
-      });
-  };
-  const events = ['pointerdown', 'keydown', 'wheel', 'touchstart'];
-  for (const name of events)
-    window.addEventListener(name, activity, { passive: true });
-  return () => {
-    for (const name of events) window.removeEventListener(name, activity);
-  };
+  )
+    return false;
+  if (
+    action !== 'logoutProbe' &&
+    (response.status === 401 || response.status === 200) &&
+    data?.success === false &&
+    isAuthExpiredCode(data.code)
+  )
+    expired();
+  throw new Error('未能确认登录状态');
+}
+
+// 退出遭遇迟到凭据时，只读确认共享 Cookie。两次明确拒绝才结束待退出状态。
+export async function recheckLogoutSession(version: string) {
+  if (await exchange(version, 'logoutProbe')) return;
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  if (!(await exchange(version, 'logoutProbe'))) throw new SharedSessionLost();
+}
+
+function renew(version: string) {
+  if (pending?.version === version) return pending.task;
+  const task = withSessionLock(async () => {
+    // 排队期间另一标签页可能已完成刷新，先检查当前 Cookie。
+    if (await exchange(version, 'probe')) return;
+    if (await exchange(version, 'refresh')) return;
+    // 409 时只读复核，给其他标签页留出接收 Set-Cookie 的时间。
+    if (await exchange(version, 'probe')) return;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    if (!(await exchange(version, 'probe'))) expired();
+  }).finally(() => {
+    if (pending?.task === task) pending = undefined;
+  });
+  pending = { version, task };
+  return task;
+}
+
+export function recoverRejected(
+  config: RequestOptions,
+  response: AuthResponse,
+) {
+  if (!rejected(response) || config._retryAuth || config.signal?.aborted)
+    return;
+  const version = config._sessionVersion ?? sessionVersion();
+  return renew(version).then(() => {
+    checkCurrent(version);
+    if (
+      config.signal?.aborted ||
+      apiPath(config) !== '/api/auth/session' ||
+      (config.method || 'GET').toUpperCase() !== 'GET'
+    )
+      throw new SessionRequestInterrupted();
+    // 仅重试身份恢复。无法证明共享 Cookie 的租户与原请求一致，业务读写都由用户重发。
+    return replayRequest({ ...config, _retryAuth: true, _retryCount: 1 });
+  });
 }
