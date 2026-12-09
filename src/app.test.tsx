@@ -8,10 +8,8 @@ import RootPage from './pages';
 import {
   clearAuthState,
   getLoginReturnPath,
-  getStoredAccessToken,
   redirectToLogin,
-  setStoredAccessToken,
-  setStoredRefreshToken,
+  sessionChanged,
 } from './utils/authState';
 import {
   beginDictionarySession,
@@ -42,6 +40,12 @@ vi.mock('antd', async (original) => {
   const actual = await original<typeof import('antd')>();
   return { ...actual, message: { ...actual.message, error: vi.fn() } };
 });
+vi.mock('@/services/auth', () => ({
+  fetchSession: async () => ({
+    success: true,
+    data: { user_info: { id: 'fixture' } },
+  }),
+}));
 vi.mock('@/services/user', () => ({
   fetchMenus: mocks.menus,
   fetchDict: mocks.dict,
@@ -143,10 +147,9 @@ it('PageLoading显式使用40px九格，保留非交互加载容器', () => {
 beforeEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
-  vi.spyOn(window.location, 'replace').mockImplementation(mocks.replace);
+  vi.spyOn(window.location, 'reload').mockImplementation(() => {});
   clearAuthState();
-  setStoredAccessToken('test-access');
-  setStoredRefreshToken('test-refresh');
+  sessionChanged();
   Object.assign(mocks.location, { pathname: '/', search: '', hash: '' });
   Object.assign(mocks.model, {
     loading: false,
@@ -172,6 +175,16 @@ it('启动必向服务端验证，旧菜单缓存不能充当有效会话', asyn
   expect(state.currentUser).toMatchObject({ menus });
   expect(state.settings).toEqual({ navTheme: 'light' });
   expect(mocks.replace).not.toHaveBeenCalled();
+});
+
+it('启动使用服务端会话身份，菜单载荷不可覆盖用户或追加管理权限', async () => {
+  mocks.menus.mockResolvedValue({
+    success: true,
+    data: { user: { id: 'other', access: 'admin' }, menus },
+  });
+  const result = await getInitialState();
+  expect(result.currentUser).toMatchObject({ id: 'fixture', menus });
+  expect(result.currentUser?.access).toBeUndefined();
 });
 
 it.each([true, false, undefined, null, 'false'])(
@@ -264,10 +277,9 @@ it.each([true, false])(
     };
     notice.onClose();
     expect(state.currentUser).toBeUndefined();
-    expect(getStoredAccessToken()).toBe('');
     expect(message.error).toHaveBeenCalledTimes(1);
-    expect(mocks.replace).toHaveBeenCalledTimes(1);
-    expect(mocks.replace).toHaveBeenCalledWith('/#/user/login?redirect=%2F');
+    expect(window.location.reload).toHaveBeenCalledTimes(1);
+    expect(window.location.hash).toBe('#/user/login?redirect=%2F');
   },
 );
 
@@ -288,12 +300,23 @@ it.each([403, 500, 'network', 'timeout'])(
     expect(
       screen.getByText(kind === 403 ? '暂无访问权限' : '暂时无法验证登录状态'),
     ).toBeInTheDocument();
-    expect(getStoredAccessToken()).toBe('test-access');
     expect(mocks.replace).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /重\s*试/u }));
     expect(mocks.refresh).toHaveBeenCalledTimes(1);
   },
 );
+
+it('已确认失效的定向跳转直接显示登录表单，手动刷新仍验证共享会话', async () => {
+  redirectToLogin();
+  const notice = vi.mocked(message.error).mock.calls[0][0] as {
+    onClose: () => void;
+  };
+  notice.onClose();
+  mocks.location.pathname = '/user/login';
+  expect((await getInitialState()).currentUser).toBeUndefined();
+  expect(mocks.menus).not.toHaveBeenCalled();
+  expect((await getInitialState()).currentUser).toMatchObject({ menus });
+});
 
 it('登录页也验证现有会话，匿名登录页不会循环跳转', async () => {
   mocks.location.pathname = '/user/login';
@@ -324,9 +347,7 @@ it('字典bootstrap迟到结果在新会话代次不能恢复旧用户快照', a
       }),
   );
   const pending = getInitialState();
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
+  await vi.waitFor(() => expect(mocks.dict).toHaveBeenCalled());
   beginDictionarySession();
   finish({
     kind: 'updated',
@@ -343,10 +364,9 @@ it('字典401不返回半认证用户，字典500不清除已经验证的会话'
   mocks.dict.mockRejectedValue({ response: { status: 401 } });
   expect((await getInitialState()).currentUser).toBeUndefined();
   expect(message.error).toHaveBeenCalledTimes(1);
-  setStoredAccessToken('test-new-access');
+  sessionChanged();
   mocks.dict.mockRejectedValue({ response: { status: 500 } });
   expect((await getInitialState()).currentUser).toMatchObject({ menus });
-  expect(getStoredAccessToken()).toBe('test-new-access');
 });
 it('已有业务调用fetchDict遇401仍返回undefined，保留原调用契约', async () => {
   const state = await getInitialState();
@@ -359,10 +379,9 @@ it('新登录后旧失效提示的迟到关闭回调不会再次重定向', () =
   const notice = vi.mocked(message.error).mock.calls[0][0] as {
     onClose: () => void;
   };
-  setStoredAccessToken('test-new-login');
+  sessionChanged();
   notice.onClose();
-  expect(mocks.replace).not.toHaveBeenCalled();
-  expect(getStoredAccessToken()).toBe('test-new-login');
+  expect(window.location.reload).not.toHaveBeenCalled();
 });
 
 it('保护深链及query，安全返回目标拒绝外站、登录页和循环根地址', () => {

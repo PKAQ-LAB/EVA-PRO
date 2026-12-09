@@ -4,8 +4,6 @@ import type { MenuProps } from 'antd';
 import { Spin } from 'antd';
 import React, { startTransition } from 'react';
 import { outLogin } from '@/services/auth';
-import { clearAuthState } from '@/utils/authState';
-import { beginDictionarySession } from '@/utils/dictionaryState';
 import HeaderDropdown from '../HeaderDropdown';
 
 type GlobalHeaderRightProps = {
@@ -28,28 +26,6 @@ const menuItems: MenuProps['items'] = [
   },
 ];
 
-const loginOut = async () => {
-  try {
-    await outLogin({ skipErrorHandler: true });
-  } catch {
-    // 服务端退出失败不影响本地退出流程。
-  }
-  clearAuthState();
-
-  const { search, pathname } = window.location;
-  const urlParams = new URL(window.location.href).searchParams;
-  const searchParams = new URLSearchParams({
-    redirect: pathname + search,
-  });
-  const redirect = urlParams.get('redirect');
-  if (window.location.pathname !== '/user/login' && !redirect) {
-    history.replace({
-      pathname: '/user/login',
-      search: searchParams.toString(),
-    });
-  }
-};
-
 export const AvatarDropdown: React.FC<GlobalHeaderRightProps> = ({
   children,
 }) => {
@@ -58,7 +34,6 @@ export const AvatarDropdown: React.FC<GlobalHeaderRightProps> = ({
   const onMenuClick: MenuProps['onClick'] = (event) => {
     const { key } = event;
     if (key === 'logout') {
-      beginDictionarySession();
       startTransition(() => {
         setInitialState((s) => ({
           ...s,
@@ -70,7 +45,12 @@ export const AvatarDropdown: React.FC<GlobalHeaderRightProps> = ({
           dictStatus: undefined,
         }));
       });
-      loginOut();
+      void outLogin().catch(() => {});
+      const { pathname, search } = history.location;
+      history.replace({
+        pathname: '/user/login',
+        search: new URLSearchParams({ redirect: pathname + search }).toString(),
+      });
       return;
     }
     if (key === 'theme') {

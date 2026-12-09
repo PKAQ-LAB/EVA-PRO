@@ -15,7 +15,6 @@ import React from 'react';
 // Initialize dayjs plugins globally
 dayjs.extend(relativeTime);
 
-import Cookies from 'universal-cookie';
 import IconMap from '@/appicon';
 import {
   AvatarDropdown,
@@ -28,9 +27,17 @@ import {
 import AuthBootstrapStatus from '@/components/AuthBootstrapStatus';
 import CubeLoading from '@/components/CubeLoading';
 import DictionarySync from '@/components/DictionarySync';
-import { user_key } from '@/constant';
+import { fetchSession, finishPendingLogout } from '@/services/auth';
 import { fetchDict, fetchMenus } from '@/services/user';
-import { isAuthExpiredError, redirectToLogin } from '@/utils/authState';
+import {
+  assertSession,
+  consumeLoginRedirect,
+  isAuthExpiredError,
+  logoutPending,
+  redirectToLogin,
+  sessionVersion,
+  sessionVersionKey,
+} from '@/utils/authState';
 import { loopMenuItem } from '@/utils/DataHelper';
 import { dataPermissionFromResponse } from '@/utils/dataPermission';
 import {
@@ -49,6 +56,7 @@ import {
   resourcePermissionFromResponse,
 } from '@/utils/resourcePermission';
 import { printANSI } from '@/utils/screenlog';
+import { watchSessionActivity } from '@/utils/tokenRefresh';
 import defaultSettings from '../config/defaultSettings';
 import { errorConfig } from './requestErrorConfig';
 
@@ -63,7 +71,6 @@ printANSI();
 const isDev = process.env.NODE_ENV === 'development';
 const showDevelopmentLinks = isDev && process.env.UMI_ENV === 'dev';
 const loginMenuCacheKey = 'eva_login_menus';
-const currentUserCacheKey = 'eva_current_user';
 const menuSnapshotKeys = new WeakMap<API.CurrentUser, string>();
 const menuCacheScope = `${Date.now()}-${Math.random()}`;
 let menuSnapshotSequence = 0;
@@ -86,73 +93,19 @@ function getCurrentRoutePath() {
 }
 
 function normalizeCurrentUser(
-  data: unknown,
-  fallbackUser?: Record<string, unknown>,
+  menuData: unknown,
+  user?: Record<string, unknown>,
   resourcePermissionEnabled?: boolean,
   dataPermissionEnabled?: boolean,
 ): ResourcePermissionUser | undefined {
-  const menus = extractMenus(data);
-  const baseUser = fallbackUser || {};
-  if (Array.isArray(data)) {
-    return {
-      ...baseUser,
-      resourcePermissionEnabled,
-      dataPermissionEnabled,
-      name:
-        (baseUser.name as string | undefined) ??
-        (baseUser.nickName as string | undefined) ??
-        (baseUser.account as string | undefined) ??
-        (baseUser.username as string | undefined) ??
-        'Admin',
-      access: (baseUser.access as string | undefined) ?? 'admin',
-      menus,
-    } as API.CurrentUser;
-  }
-  const payload = (data || {}) as Record<string, unknown>;
-  const user =
-    (payload.user as Record<string, unknown> | undefined) ??
-    (payload.currentUser as Record<string, unknown> | undefined) ??
-    (payload.account as Record<string, unknown> | undefined) ??
-    (payload.profile as Record<string, unknown> | undefined) ??
-    payload;
-  const mergedUser = { ...baseUser, ...user };
-  if (!mergedUser || Object.keys(mergedUser).length === 0) return undefined;
+  if (!user) return undefined;
   return {
-    ...mergedUser,
+    ...user,
+    name: user.name ?? user.nickName ?? user.account ?? user.username ?? '用户',
+    menus: extractMenus(menuData),
     resourcePermissionEnabled,
     dataPermissionEnabled,
-    menus,
-    name:
-      (mergedUser.name as string | undefined) ??
-      (mergedUser.nickName as string | undefined) ??
-      (mergedUser.account as string | undefined) ??
-      (mergedUser.username as string | undefined) ??
-      'Admin',
-    access: (mergedUser.access as string | undefined) ?? 'admin',
-  } as API.CurrentUser;
-}
-
-function getCachedCurrentUser() {
-  const cookies = new Cookies();
-  const cookieUser = cookies.get(user_key);
-  if (cookieUser) {
-    if (typeof cookieUser === 'object') {
-      return cookieUser as Record<string, unknown>;
-    }
-    try {
-      return JSON.parse(cookieUser) as Record<string, unknown>;
-    } catch {
-      cookies.remove(user_key, { maxAge: -1, path: '/' });
-    }
-  }
-  const cachedUser = window.sessionStorage.getItem(currentUserCacheKey);
-  if (!cachedUser) return undefined;
-  try {
-    return JSON.parse(cachedUser) as Record<string, unknown>;
-  } catch {
-    window.sessionStorage.removeItem(currentUserCacheKey);
-    return undefined;
-  }
+  } as ResourcePermissionUser;
 }
 
 function getCurrentUserDisplayName(currentUser?: API.CurrentUser) {
@@ -178,19 +131,28 @@ export async function getInitialState(): Promise<
     settingDrawerOpen?: boolean;
   }
 > {
+  for (const key of [
+    'eva_access_token',
+    'eva_refresh_token',
+    'eva_current_user',
+  ])
+    window.sessionStorage.removeItem(key);
   const epoch = beginDictionarySession();
   let snapshot: Awaited<ReturnType<typeof fetchDict>> | undefined;
   const fetchUserInfo = async () => {
-    const cachedUser = getCachedCurrentUser();
+    const version = sessionVersion();
+    const session = await fetchSession();
     window.sessionStorage.removeItem(loginMenuCacheKey);
     const msg = await fetchMenus({
       skipErrorHandler: true,
     });
+    assertSession(version);
     const user = normalizeCurrentUser(
       msg.data,
-      cachedUser,
-      resourcePermissionFromResponse(msg),
-      dataPermissionFromResponse(msg),
+      session.data?.user_info,
+      resourcePermissionFromResponse(session) ??
+        resourcePermissionFromResponse(msg),
+      dataPermissionFromResponse(session) ?? dataPermissionFromResponse(msg),
     );
     if (!user) throw new Error('登录状态初始化响应无效');
     return user;
@@ -219,7 +181,11 @@ export async function getInitialState(): Promise<
   };
   const { location } = history;
   // 启动时由服务端验证登录态，菜单缓存不能替代验证。
-  if (
+  if (logoutPending()) {
+    void finishPendingLogout().catch(() => {});
+    redirectToLogin();
+  } else if (
+    !consumeLoginRedirect(location.pathname) &&
     !['/user/register', '/user/register-result'].includes(location.pathname)
   ) {
     try {
@@ -382,6 +348,7 @@ export const layout: RunTimeLayoutConfig = ({
         return <AuthBootstrapStatus />;
       return (
         <>
+          <ActiveSession />
           <DictionarySync />
           <ConfigProvider
             variant={
@@ -432,14 +399,38 @@ export const layout: RunTimeLayoutConfig = ({
  * @doc https://umijs.org/docs/max/request#配置
  */
 export const request: RequestConfig = {
-  // 默认请求带上同源 cookie（包含 access_token）
-  withCredentials: true,
   ...errorConfig,
 };
+
+function ActiveSession() {
+  React.useEffect(watchSessionActivity, []);
+  return null;
+}
+
+function SessionEvents() {
+  React.useEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (event.key === sessionVersionKey) window.location.reload();
+    };
+    const online = () => {
+      if (logoutPending()) void finishPendingLogout().catch(() => {});
+    };
+    window.addEventListener('storage', changed);
+    window.addEventListener('online', online);
+    window.addEventListener('focus', online);
+    return () => {
+      window.removeEventListener('storage', changed);
+      window.removeEventListener('online', online);
+      window.removeEventListener('focus', online);
+    };
+  }, []);
+  return null;
+}
 
 export function rootContainer(container: React.ReactNode) {
   return (
     <>
+      <SessionEvents />
       <OfflineBanner />
       <ErrorBoundary>{container}</ErrorBoundary>
     </>

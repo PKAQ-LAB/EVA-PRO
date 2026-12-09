@@ -1,12 +1,9 @@
 import { useModel } from '@umijs/max';
 import { Alert, Button } from 'antd';
 import { useLayoutEffect, useRef } from 'react';
-import { fetchDict } from '@/services/user';
-import {
-  getStoredAccessToken,
-  isAuthExpiredError,
-  redirectToLogin,
-} from '@/utils/authState';
+import { fetchDict, fetchMenus } from '@/services/user';
+import { isAuthExpiredError, redirectToLogin } from '@/utils/authState';
+import { dataPermissionFromResponse } from '@/utils/dataPermission';
 import {
   beginDictionarySession,
   createDictionarySync,
@@ -14,7 +11,11 @@ import {
   dictionaryOwner,
   onDictionaryInvalidated,
   ownedDictionary,
+  replaceMenuSnapshot,
 } from '@/utils/dictionaryState';
+import { extractMenus } from '@/utils/menuNavigation';
+import { resourcePermissionFromResponse } from '@/utils/resourcePermission';
+import { sessionVersions } from '@/utils/versionSync';
 
 export default function DictionarySync() {
   const { initialState, setInitialState } = useModel('@@initialState');
@@ -23,8 +24,7 @@ export default function DictionarySync() {
   const refresh = useRef<() => Promise<unknown>>(() => Promise.resolve());
   const owner = dictionaryOwner(initialState?.currentUser);
   useLayoutEffect(() => {
-    if (!owner || !latest.current?.currentUser || !getStoredAccessToken())
-      return;
+    if (!owner || !latest.current?.currentUser) return;
     let epoch = dictionaryGeneration();
     const hasBootstrap =
       latest.current.dictOwner === owner &&
@@ -47,8 +47,7 @@ export default function DictionarySync() {
     }
     const current = () =>
       dictionaryGeneration() === epoch &&
-      dictionaryOwner(latest.current?.currentUser) === owner &&
-      !!getStoredAccessToken();
+      dictionaryOwner(latest.current?.currentUser) === owner;
     const sync = createDictionarySync({
       current,
       read: () => ({
@@ -97,7 +96,46 @@ export default function DictionarySync() {
       latest.current = next;
       return next;
     });
+    if (!hasBootstrap || !ownedDictionary(latest.current))
+      void sync.synchronize();
+    const controller = new AbortController();
+    const stop = sessionVersions().subscribe({
+      dictionary: sync.synchronizeInBackground,
+      menus: async () => {
+        const { signal } = controller;
+        try {
+          if (!current() || signal.aborted) return;
+          const response = await fetchMenus({ signal, skipErrorHandler: true });
+          if (signal.aborted || !current() || response.success !== true) return;
+          setInitialState((state) => {
+            if (
+              !state?.currentUser ||
+              signal.aborted ||
+              !current() ||
+              dictionaryOwner(state.currentUser) !== owner ||
+              state.dictGeneration !== epoch
+            )
+              return state;
+            // 新的用户引用同时触发 Umi Access 和布局的菜单快照更新。
+            const currentUser = replaceMenuSnapshot(state.currentUser, {
+              menus: extractMenus(response.data),
+              resourcePermissionEnabled:
+                resourcePermissionFromResponse(response),
+              dataPermissionEnabled: dataPermissionFromResponse(response),
+            });
+            const next = { ...state, currentUser };
+            latest.current = next;
+            return next;
+          });
+        } catch (error) {
+          if (!signal.aborted && current() && isAuthExpiredError(error))
+            redirectToLogin();
+        }
+      },
+    });
     const unsubscribe = onDictionaryInvalidated(() => {
+      stop();
+      controller.abort();
       sync.dispose();
       setInitialState((state) =>
         state
@@ -112,30 +150,11 @@ export default function DictionarySync() {
           : state,
       );
     });
-    if (!hasBootstrap || !ownedDictionary(latest.current))
-      void sync.synchronize();
-    const available = () =>
-      document.visibilityState === 'visible' && navigator.onLine !== false;
-    let lastEvent = -Infinity;
-    const wake = () => {
-      if (available() && Date.now() - lastEvent >= 10000) {
-        lastEvent = Date.now();
-        void sync.synchronize();
-      }
-    };
-    const timer = window.setInterval(() => {
-      if (available()) void sync.synchronize();
-    }, 60000);
-    window.addEventListener('focus', wake);
-    window.addEventListener('online', wake);
-    document.addEventListener('visibilitychange', wake);
     return () => {
+      stop();
+      controller.abort();
       sync.dispose();
       unsubscribe();
-      window.clearInterval(timer);
-      window.removeEventListener('focus', wake);
-      window.removeEventListener('online', wake);
-      document.removeEventListener('visibilitychange', wake);
     };
   }, [owner, initialState?.dictGeneration, setInitialState]);
   if (

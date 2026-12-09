@@ -1,7 +1,6 @@
 import { history } from '@umijs/max';
 import { parse } from 'qs';
-import Cookies from 'universal-cookie';
-import { access_token, refresh_token, user_key } from '@/constant';
+import { outLogin } from '@/services/auth';
 
 /* eslint no-useless-escape:0 import/prefer-default-export:0 */
 const reg =
@@ -34,14 +33,10 @@ export function getNoUndefinedString(obj: string | undefined | null): string {
 }
 
 /**
- * 退出登录：清理本地 cookie，并跳转到登录页
+ * 退出登录：撤销服务端会话，并跳转到登录页
  */
 export const loginOut = async () => {
-  const cookies = new Cookies();
-  cookies.remove(access_token, { maxAge: -1, path: '/' });
-  cookies.remove(refresh_token, { maxAge: -1, path: '/' });
-  cookies.remove(user_key, { maxAge: -1, path: '/' });
-
+  void outLogin().catch(() => {});
   const { redirect } = getPageQuery();
   if (window.location.pathname !== '/user/login' && !redirect) {
     history.replace({ pathname: '/user/login' });

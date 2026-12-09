@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { waitTime, defaultUser } from './utils';
 
@@ -13,6 +14,17 @@ let access = ANT_DESIGN_PRO_ONLY_DO_NOT_USE_IN_YOUR_PRODUCTION === 'site' ? 'adm
 const getAccess = () => {
   return access;
 };
+
+const sessions = new Map<string, string>();
+const cookieName = 'eva_dev_session';
+const cookieOptions = { httpOnly: true, sameSite: 'lax' as const, path: '/api' };
+const sessionKey = (req: Request) => req.headers.cookie?.split(';').map((v) => v.trim())
+  .find((v) => v.startsWith(cookieName + '='))?.slice(cookieName.length + 1) || '';
+function identity(req: Request, res: Response) {
+  const account = sessions.get(sessionKey(req));
+  if (!account) res.status(401).send({ success: false, code: '0x000-00005' });
+  return account;
+}
 
 // 代码中会兼容本地 service mock 以及部署站点的静态数据
 export default {
@@ -89,39 +101,34 @@ export default {
     await waitTime(500);
     const ADMIN_MD5 = '0192023a7bbd73250516f069df18b500';
     const USER_MD5 = '0a791842f52a0d33b25c4b62fcefa125';
-    if (password === ADMIN_MD5 && account === 'admin') {
-      res.send({
-        status: 'ok',
-        currentAuthority: 'admin',
-        data: {
-          access_token: 'admin-access-token',
-          refresh_token: 'admin-refresh-token',
-        },
-      });
-      access = 'admin';
+    if ((account === 'admin' && password === ADMIN_MD5) || (account === 'user' && password === USER_MD5)) {
+      const key = randomUUID();
+      sessions.delete(sessionKey(req));
+      sessions.set(key, account);
+      res.cookie(cookieName, key, cookieOptions).send({ success: true, data: { user_info: { account, access: account } } });
       return;
     }
-    if (password === USER_MD5 && account === 'user') {
-      res.send({
-        status: 'ok',
-        currentAuthority: 'user',
-        data: {
-          access_token: 'user-access-token',
-          refresh_token: 'user-refresh-token',
-        },
-      });
-      access = 'user';
-      return;
-    }
-    res.send({ status: 'error', currentAuthority: 'guest' });
-    access = 'guest';
+    res.status(401).send({ success: false, message: '账号或密码错误' });
   },
-  'GET /api/auth/logout': (_req: Request, res: Response) => {
-    access = '';
-    res.send({ success: true });
+  'GET /api/auth/session': (req: Request, res: Response) => {
+    const account = identity(req, res);
+    if (account) res.send({ success: true, data: { user_info: { account, access: account } } });
+  },
+  'POST /api/auth/rotate': (req: Request, res: Response) => {
+    const account = identity(req, res);
+    if (!account) return;
+    const key = randomUUID();
+    sessions.delete(sessionKey(req));
+    sessions.set(key, account);
+    res.cookie(cookieName, key, cookieOptions).send({ success: true });
+  },
+  'POST /api/auth/logout': (req: Request, res: Response) => {
+    sessions.delete(sessionKey(req));
+    res.clearCookie(cookieName, cookieOptions).send({ success: true });
   },
   // 远程菜单：暴露 sys / log / dev 三大块
-  'GET /api/auth/fetchMenus': (_req: Request, res: Response) => {
+  'GET /api/auth/fetchMenus': (req: Request, res: Response) => {
+    if (!identity(req, res)) return;
     res.send({
       success: true,
       data: [
@@ -160,7 +167,8 @@ export default {
     });
   },
   // 字典数据：sys/dictionary、sys/role 的 DictSelector 会消费
-  'GET /api/auth/fetchDicts': (_req: Request, res: Response) => {
+  'GET /api/auth/fetchDicts': (req: Request, res: Response) => {
+    if (!identity(req, res)) return;
     res.send({
       success: true,
       data: {

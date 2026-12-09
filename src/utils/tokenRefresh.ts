@@ -1,113 +1,116 @@
 import type { RequestOptions } from '@@/plugin-request/request';
+import { request } from '@umijs/max';
 import {
-  getStoredAccessToken,
-  getStoredRefreshToken,
-  setStoredAccessToken,
-  setStoredRefreshToken,
+  assertSession,
+  logoutPending,
+  sessionVersion,
+  withSessionLock,
 } from './authState';
+import { needsSessionCheck, recheckSharedSession } from './sessionRecovery';
 
-let refreshTokenTask: Promise<string> | null = null;
+export const webRequestHeaders = { 'X-EVA-Request': '1' };
 
-const getTokenValue = (
-  payload: Record<string, unknown>,
-  snakeKey: 'access_token' | 'refresh_token',
-  camelKey: 'accessToken' | 'refreshToken',
-) => {
-  const data = payload.data;
-  const tokens =
-    data && typeof data === 'object' && !Array.isArray(data)
-      ? (data as Record<string, unknown>)
-      : {};
-  return [
-    tokens[snakeKey],
-    tokens[camelKey],
-    payload[snakeKey],
-    payload[camelKey],
-  ].find(
-    (value): value is string => typeof value === 'string' && value.length > 0,
-  );
-};
-
-async function requestNewAccessToken() {
-  const refreshToken = getStoredRefreshToken();
-  if (!refreshToken) {
-    throw Object.assign(new Error('缺少刷新令牌'), {
-      response: { status: 401 },
-    });
-  }
-  const originalAccessToken = getStoredAccessToken();
-  const response = await fetch('/api/auth/getAlpha', {
-    method: 'POST',
-    credentials: 'include',
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/json; charset=utf-8',
-      Authorization: `Bearer ${refreshToken}`,
-    },
-    body: JSON.stringify({ refreshToken }),
-  });
-  const body: unknown = await response.json().catch(() => undefined);
-  const payload =
-    body && typeof body === 'object' && !Array.isArray(body)
-      ? (body as Record<string, unknown>)
-      : {};
-  // 退出或更换账号后，迟到的刷新结果不能恢复旧登录态。
-  if (
-    getStoredRefreshToken() !== refreshToken ||
-    getStoredAccessToken() !== originalAccessToken
-  )
-    throw new Error('登录状态已变更');
-  const accessToken = getTokenValue(payload, 'access_token', 'accessToken');
-  if (!response.ok || payload.success === false || !accessToken) {
-    throw Object.assign(
-      new Error(
-        typeof payload.message === 'string'
-          ? payload.message
-          : '刷新登录令牌失败',
-      ),
-      {
-        response: { status: response.status, data: payload },
-      },
-    );
-  }
-  const nextRefreshToken = getTokenValue(
-    payload,
-    'refresh_token',
-    'refreshToken',
-  );
-  setStoredAccessToken(accessToken);
-  if (nextRefreshToken) {
-    setStoredRefreshToken(nextRefreshToken);
-  }
-  return accessToken;
+export function apiPath(config: RequestOptions): string | undefined {
+  if (!config.url) return;
+  const base = new URL(config.baseURL || '/', window.location.origin);
+  if (base.origin !== window.location.origin) return;
+  const target = new URL(config.url, base);
+  if (target.origin === base.origin && target.pathname.startsWith('/api/'))
+    return target.pathname;
+  return undefined;
 }
 
-export async function refreshAccessToken() {
-  if (!refreshTokenTask) {
-    refreshTokenTask = requestNewAccessToken().finally(() => {
-      refreshTokenTask = null;
-    });
-  }
-  return refreshTokenTask;
-}
-
-type ReplayRequestOptions = RequestOptions & {
-  url?: string;
-  _retryAuth?: boolean;
-  _retryCount?: number;
-};
-
-export async function replayRequest<T = unknown>(
-  config: ReplayRequestOptions,
-  token?: string,
-) {
-  const { request } = await import('@umijs/max');
-  const { url = '', headers, ...options } = config;
-  return request<T>(url, {
+export async function replayRequest(config: RequestOptions) {
+  const { url, ...options } = config;
+  // 响应拦截器的调用方仍需解析一次 Axios 响应。
+  if (!url) throw new Error('请求缺少 URL');
+  return request(url, {
     ...options,
-    headers: {
-      ...(headers || {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
+    getResponse: true,
+    skipErrorHandler: true,
   });
+}
+
+const rotationKey = 'eva.session.rotateAt';
+const interval = 10 * 60 * 1000;
+type RotationSchedule = { version: string; generation: number; at: number };
+function rotationSchedule(): RotationSchedule | undefined {
+  try {
+    const schedule = JSON.parse(
+      localStorage.getItem(rotationKey) || 'null',
+    ) as RotationSchedule | null;
+    if (schedule?.version === sessionVersion() && Number.isFinite(schedule.at))
+      return schedule;
+  } catch {
+    // 非法或旧版计划在下一次服务端会话验证后覆盖。
+  }
+  return undefined;
+}
+
+export function recordRotation(rotateAt?: number, generation = 0) {
+  if (generation < (rotationSchedule()?.generation ?? 0)) return;
+  localStorage.setItem(
+    rotationKey,
+    JSON.stringify({
+      version: sessionVersion(),
+      generation,
+      at: Number.isFinite(rotateAt) ? rotateAt : Date.now() + interval,
+    }),
+  );
+}
+
+export function watchSessionActivity() {
+  let busy = false;
+  let retryAfter = 0;
+  const due = () =>
+    !logoutPending() && Date.now() >= (rotationSchedule()?.at ?? Infinity);
+  const activity = (event: Event) => {
+    if (!event.isTrusted || busy || Date.now() < retryAfter || !due()) return;
+    busy = true;
+    const version = sessionVersion();
+    void withSessionLock(async () => {
+      assertSession(version);
+      if (!due()) return;
+      // 即使连接中断，服务端也可能已完成轮换；只读确认，避免重复提交。
+      const response = await fetch('/api/auth/rotate', {
+        method: 'POST',
+        credentials: 'same-origin',
+        redirect: 'error',
+        headers: webRequestHeaders,
+        signal: AbortSignal.timeout(8000),
+      }).catch(() => undefined);
+      const payload = await response?.json().catch(() => undefined);
+      assertSession(version);
+      if (
+        response?.ok &&
+        (payload?.success === true ||
+          (payload?.success === undefined && payload?.code === '0000'))
+      ) {
+        recordRotation(payload.data?.rotateAt, payload.data?.generation);
+        return;
+      }
+      if (
+        !response ||
+        response.ok ||
+        needsSessionCheck({
+          response: { status: response.status, data: payload },
+        })
+      ) {
+        const snapshot = await recheckSharedSession(version);
+        assertSession(version);
+        recordRotation(snapshot.data?.rotateAt, snapshot.data?.generation);
+      }
+    })
+      .catch(() => {})
+      .finally(() => {
+        retryAfter = Date.now() + 30000;
+        busy = false;
+      });
+  };
+  const events = ['pointerdown', 'keydown', 'wheel', 'touchstart'];
+  for (const name of events)
+    window.addEventListener(name, activity, { passive: true });
+  return () => {
+    for (const name of events) window.removeEventListener(name, activity);
+  };
 }

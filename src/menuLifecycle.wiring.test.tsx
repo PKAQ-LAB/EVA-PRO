@@ -122,10 +122,16 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.model.loading = false;
   window.location.hash = '#/examples/tanstack';
-  mocks.request.mockImplementation(async (url: string) => ({
-    success: true,
-    data: url.endsWith('fetchMenus') ? menuA : {},
-  }));
+  mocks.request.mockImplementation(async (url: string) =>
+    url.endsWith('fetchMenus')
+      ? { data: { success: true, data: menuA }, headers: {} }
+      : {
+          success: true,
+          data: url.endsWith('/session')
+            ? { user_info: { account: 'fixture' } }
+            : {},
+        },
+  );
 });
 
 it('同一真实布局先缓存合法空菜单后接收非空快照应恢复业务父组', async () => {
@@ -208,8 +214,9 @@ it('启动请求拒绝时继续传播错误，不构造伪菜单', async () => {
 });
 
 it('旧会话尚未完成的菜单响应不能覆盖后来已验证的快照', async () => {
-  let finish: (value: { success: boolean; data: typeof menuA }) => void =
-    () => {};
+  let finish: (value: {
+    data: { success: boolean; data: typeof menuA };
+  }) => void = () => {};
   mocks.request.mockReturnValue(
     new Promise((resolve) => {
       finish = resolve;
@@ -219,14 +226,22 @@ it('旧会话尚未完成的菜单响应不能覆盖后来已验证的快照', a
   await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(1));
   view.rerender(<Menu currentUser={user(menuB)} />);
   expect(await screen.findByText('系统日志')).toBeInTheDocument();
-  await act(async () => finish({ success: true, data: menuA }));
+  await act(async () => finish({ data: { success: true, data: menuA } }));
   expect(screen.queryByText('系统管理')).toBeNull();
   expect(screen.getByText('系统日志')).toBeInTheDocument();
   expect(mocks.request).toHaveBeenCalledTimes(1);
 });
 
 it('未知成功data形状不会被当作已知菜单契约解析', async () => {
-  mocks.request.mockResolvedValue({ success: true, data: { unrelated: true } });
+  mocks.request
+    .mockResolvedValueOnce({
+      success: true,
+      data: { user_info: { account: 'fixture' } },
+    })
+    .mockResolvedValue({
+      data: { success: true, data: { unrelated: true } },
+      headers: {},
+    });
   const state = await getInitialState();
   const menus = (state.currentUser as User).menus ?? [];
   expect(menus).toEqual([]);

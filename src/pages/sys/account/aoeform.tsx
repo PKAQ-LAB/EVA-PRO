@@ -1,4 +1,5 @@
 import { PlusOutlined, QuestionCircleOutlined } from '@ant-design/icons';
+import { request } from '@umijs/max';
 import {
   Alert,
   App,
@@ -461,6 +462,32 @@ const AOEForm: React.FC<AOEFormProps> = ({
                       fileList={avatar}
                       listType="picture-card"
                       action={fieldDisabled ? undefined : '/api/upload/file'}
+                      customRequest={({
+                        file,
+                        filename,
+                        onSuccess,
+                        onError,
+                        onProgress,
+                      }) => {
+                        const controller = new AbortController();
+                        const data = new FormData();
+                        data.append(filename || 'file', file as File);
+                        void request('/api/upload/file', {
+                          method: 'POST',
+                          data,
+                          signal: controller.signal,
+                          onUploadProgress: (event: ProgressEvent) => {
+                            if (event.total)
+                              onProgress?.({
+                                percent: (event.loaded * 100) / event.total,
+                              });
+                          },
+                        }).then(
+                          (result) => onSuccess?.(result),
+                          (error) => onError?.(error),
+                        );
+                        return { abort: () => controller.abort() };
+                      }}
                       disabled={fieldDisabled}
                       openFileDialogOnClick={!fieldDisabled}
                       beforeUpload={fieldDisabled ? () => false : undefined}

@@ -1,12 +1,7 @@
 import { Navigate, useModel } from '@umijs/max';
 import React, { useMemo } from 'react';
-import Cookies from 'universal-cookie';
-import { access_token } from '@/constant';
-
-const cookies = new Cookies();
-
 /**
- * 登录态判定：cookie 中存在 access_token AND initialState 中已有 currentUser。
+ * 登录态判定：服务端验证后 initialState 中已有 currentUser。
  *
  * V6 推荐做路由级权限判定时优先使用 access 插件 + access.ts 的 canX 规则
  * （routes 中 access: 'canAdmin'）。这里保留 useAuth + withAuth 主要是为了:
@@ -16,10 +11,9 @@ const cookies = new Cookies();
 export const useAuth = (): { isLogin: boolean; isReady: boolean } => {
   const initialState = useModel('@@initialState');
   return useMemo(() => {
-    const hasToken = !!cookies.get(access_token);
     const hasUser = !!initialState?.initialState?.currentUser;
     return {
-      isLogin: hasToken && hasUser,
+      isLogin: hasUser,
       isReady: !initialState?.loading,
     };
   }, [initialState]);

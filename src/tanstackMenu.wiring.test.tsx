@@ -156,8 +156,10 @@ it('真实fetchMenus服务经启动归一化和menu.request进入实际布局，
     },
   ];
   mocks.request.mockImplementation(async (url: string) => {
+    if (url === '/api/auth/session')
+      return { success: true, data: { user_info: { account: 'fixture' } } };
     if (url === '/api/auth/fetchMenus')
-      return { success: true, data: remoteMenus };
+      return { data: { success: true, data: remoteMenus }, headers: {} };
     if (url === '/api/auth/fetchDicts') return { success: true, data: {} };
     throw new Error(`未约定的测试请求：${url}`);
   });

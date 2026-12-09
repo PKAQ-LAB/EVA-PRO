@@ -79,6 +79,17 @@ it('一在途合并，写后遇旧在途必须结束再补一次', async () => {
   expect(h.load).toHaveBeenCalledTimes(2);
   expect(h.read().dict).toEqual({ TYPE: { a: '写后' } });
 });
+it('自动刷新失联不影响页面，期间用户保存排队的刷新仍反馈失败', async () => {
+  const h = harness();
+  h.load.mockRejectedValue(new TypeError('network'));
+  const background = h.sync.synchronizeInBackground();
+  const written = h.sync.synchronize(true);
+  await Promise.all([background, written]);
+  expect(h.load).toHaveBeenCalledTimes(2);
+  expect(h.read().dictStatus).toBe('stale');
+  expect(h.read().dict).toEqual({ TYPE: { a: '原' } });
+});
+
 it('网络5xx保原快照标stale，来源冲突清map与etag并可重试全量', async () => {
   const h = harness();
   const first = h.read().dict;

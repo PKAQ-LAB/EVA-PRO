@@ -1,161 +1,96 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import {
-  clearAuthState,
-  getStoredAccessToken,
-  getStoredRefreshToken,
-  isAuthExpiredError,
-  setStoredAccessToken,
-  setStoredRefreshToken,
-} from './authState';
-import { refreshAccessToken } from './tokenRefresh';
+import { finishPendingLogout, login, outLogin } from '../services/auth';
+import { logoutPending } from './authState';
+import { recordRotation, watchSessionActivity } from './tokenRefresh';
 
+const mocks = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock('@umijs/max', () => ({
-  history: {
-    location: { pathname: '/', search: '', hash: '' },
-    replace: vi.fn(),
-  },
+  request: mocks.request,
+  history: { location: {} },
 }));
 beforeEach(() => {
-  vi.stubGlobal('fetch', vi.fn());
-  clearAuthState();
-  setStoredAccessToken('test-access');
-  setStoredRefreshToken('test-refresh');
+  localStorage.clear();
+  sessionStorage.clear();
+  vi.clearAllMocks();
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+it('离线退出阻止恢复，联网后重试撤销；显式新登录允许重建', async () => {
+  mocks.request.mockRejectedValueOnce(new Error('offline'));
+  await outLogin();
+  expect(logoutPending()).toBe(true);
+  mocks.request.mockResolvedValue({ success: true });
+  await finishPendingLogout();
+  expect(mocks.request).toHaveBeenCalledWith(
+    '/api/auth/logout',
+    expect.objectContaining({ method: 'POST' }),
+  );
+  expect(logoutPending()).toBe(false);
+  mocks.request.mockRejectedValueOnce(new Error('offline'));
+  await outLogin();
+  await login({ account: 'fixture' });
+  expect(logoutPending()).toBe(false);
+  expect(document.cookie).toBe('');
+  expect(sessionStorage.length).toBe(0);
+});
 
-it('并发刷新共享实际fetch且同步更新既有cookie/session存储', async () => {
-  let finish: (response: Response) => void = () => {};
-  vi.mocked(fetch).mockReturnValue(
-    new Promise((resolve) => {
-      finish = resolve;
+it('轮换只响应到期后的用户交互，竞争失败保留状态', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(new Response(null, { status: 409 })),
+  );
+  const listener = vi.spyOn(window, 'addEventListener');
+  recordRotation(Date.now() + 600000);
+  const stop = watchSessionActivity();
+  const activity = listener.mock.calls.find(
+    ([name]) => name === 'pointerdown',
+  )?.[1] as EventListener;
+  activity({ isTrusted: true } as Event);
+  recordRotation(Date.now() - 1);
+  window.dispatchEvent(new Event('focus'));
+  activity({ isTrusted: false } as Event);
+  expect(fetch).not.toHaveBeenCalled();
+  activity({ isTrusted: true } as Event);
+  activity({ isTrusted: true } as Event);
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+  expect(fetch).toHaveBeenCalledWith(
+    '/api/auth/rotate',
+    expect.objectContaining({
+      method: 'POST',
+      headers: { 'X-EVA-Request': '1' },
     }),
   );
-  const first = refreshAccessToken(),
-    second = refreshAccessToken();
-  expect(fetch).toHaveBeenCalledTimes(1);
-  finish(
-    new Response(
-      JSON.stringify({
-        success: true,
-        data: { accessToken: 'next-access', refreshToken: 'next-refresh' },
-      }),
-      { status: 200 },
-    ),
-  );
-  expect(await Promise.all([first, second])).toEqual([
-    'next-access',
-    'next-access',
-  ]);
-  expect(getStoredAccessToken()).toBe('next-access');
-  expect(getStoredRefreshToken()).toBe('next-refresh');
+  expect(logoutPending()).toBe(false);
+  stop();
 });
-it.each([401, 403, 500])(
-  '刷新HTTP%s即使非JSON也保留真实状态，只有401确认为鉴权失效',
-  async (status) => {
-    vi.mocked(fetch).mockResolvedValue(new Response('not-json', { status }));
-    const error = await refreshAccessToken().catch(
-      (failure: unknown) => failure,
-    );
-    expect(isAuthExpiredError(error)).toBe(status === 401);
-    expect(getStoredAccessToken()).toBe('test-access');
-  },
-);
-it('已知业务失效码会被识别，未知业务失败和缺token不臆定失效', async () => {
-  for (const code of ['0x000-00011', 'unknown']) {
-    vi.mocked(fetch).mockResolvedValue(
-      new Response(JSON.stringify({ success: false, code }), { status: 200 }),
-    );
-    const error = await refreshAccessToken().catch(
-      (failure: unknown) => failure,
-    );
-    expect(isAuthExpiredError(error)).toBe(code === '0x000-00011');
-  }
-  vi.mocked(fetch).mockResolvedValue(new Response('{}', { status: 200 }));
+
+it('迟到的会话数据不能覆盖新代次的轮换时间', () => {
+  recordRotation(20000, 2);
+  recordRotation(10000, 1);
   expect(
-    isAuthExpiredError(
-      await refreshAccessToken().catch((error: unknown) => error),
-    ),
-  ).toBe(false);
+    JSON.parse(localStorage.getItem('eva.session.rotateAt') || '{}'),
+  ).toMatchObject({ at: 20000, generation: 2 });
 });
-it.each([200, 401, 403, 500])(
-  '刷新HTTP%s面对不可信JSON形态仍保留状态，不抛TypeError',
-  async (status) => {
-    for (const body of [
-      null,
-      [],
-      true,
-      17,
-      'unexpected',
-      {},
-      { data: null },
-      { data: [] },
-      { data: { accessToken: {} } },
-      { access_token: 44 },
-      { message: { toString: null } },
-    ]) {
-      vi.mocked(fetch).mockResolvedValue(
-        new Response(JSON.stringify(body), { status }),
-      );
-      const error = await refreshAccessToken().catch(
-        (failure: unknown) => failure,
-      );
-      expect(error).toBeInstanceOf(Error);
-      expect(error).not.toBeInstanceOf(TypeError);
-      expect(error).toHaveProperty('response.status', status);
-      expect(isAuthExpiredError(error)).toBe(status === 401);
-      expect(getStoredAccessToken()).toBe('test-access');
-    }
-  },
-);
-it('缺刷新凭据不发送请求、不无限重试', async () => {
-  clearAuthState();
-  const error = await refreshAccessToken().catch((failure: unknown) => failure);
-  expect(isAuthExpiredError(error)).toBe(true);
-  expect(fetch).not.toHaveBeenCalled();
+
+it('撤销未确认时保留待办，禁止提交新登录覆盖旧 Cookie', async () => {
+  const failure = Object.assign(new Error('服务暂不可用'), {
+    response: { status: 503 },
+  });
+  mocks.request.mockRejectedValue(failure);
+  await outLogin();
+  await expect(login({ account: 'fixture' })).rejects.toBe(failure);
+  expect(logoutPending()).toBe(true);
+  expect(mocks.request.mock.calls.map(([url]) => url)).toEqual([
+    '/api/auth/logout',
+    '/api/auth/logout',
+  ]);
+  mocks.request.mockResolvedValue({ success: true });
+  await login({ account: 'fixture' });
+  expect(mocks.request.mock.calls.slice(-2).map(([url]) => url)).toEqual([
+    '/api/auth/logout',
+    '/api/auth/login',
+  ]);
+  expect(logoutPending()).toBe(false);
 });
-it('403/5xx不被响应体中的鉴权码覆盖成401', () => {
-  for (const status of [403, 500, 503]) {
-    expect(
-      isAuthExpiredError({
-        response: { status, data: { code: '0x000-00011' } },
-      }),
-    ).toBe(false);
-  }
-});
-it.each([
-  ['logout', 200],
-  ['new-login', 200],
-  ['logout', 401],
-  ['new-login', 401],
-] as const)(
-  '刷新等待期间%s，迟到%s响应不能恢复或清除当前登录态',
-  async (scenario, status) => {
-    let finish: (response: Response) => void = () => {};
-    vi.mocked(fetch).mockReturnValue(
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-    );
-    const pending = refreshAccessToken();
-    clearAuthState();
-    if (scenario === 'new-login') {
-      setStoredAccessToken('other-access');
-      setStoredRefreshToken('other-refresh');
-    }
-    finish(
-      new Response(
-        JSON.stringify({
-          data: { accessToken: 'late-access', refreshToken: 'late-refresh' },
-        }),
-        { status },
-      ),
-    );
-    await expect(pending).rejects.toThrow('登录状态已变更');
-    expect(getStoredAccessToken()).toBe(
-      scenario === 'logout' ? '' : 'other-access',
-    );
-    expect(getStoredRefreshToken()).toBe(
-      scenario === 'logout' ? '' : 'other-refresh',
-    );
-  },
-);

@@ -9,19 +9,17 @@ import { createStyles } from 'antd-style';
 import { MD5 } from 'jscrypto/es6/MD5';
 import React, { useEffect, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
-import Cookies from 'universal-cookie';
 import AuthBootstrapStatus from '@/components/AuthBootstrapStatus';
-import { user_key } from '@/constant';
-import { type AuthLoginResult, login } from '@/services/auth';
+import { authSuccess, fetchSession, login } from '@/services/auth';
 import { fetchDict, fetchMenus } from '@/services/user';
 import {
+  assertSession,
   clearAuthState,
   getErrorMessage,
   getLoginReturnPath,
   isAuthExpiredError,
   redirectToLogin,
-  setStoredAccessToken,
-  setStoredRefreshToken,
+  sessionVersion,
 } from '@/utils/authState';
 import { dataPermissionFromResponse } from '@/utils/dataPermission';
 import {
@@ -39,8 +37,6 @@ import {
   resourcePermissionFromResponse,
 } from '@/utils/resourcePermission';
 import Settings from '../../../../config/defaultSettings';
-
-const currentUserCacheKey = 'eva_current_user';
 
 const clamp = (value: number, min: number, max: number) =>
   Math.max(min, Math.min(max, value));
@@ -468,24 +464,6 @@ function getLoginErrorMessage(error: unknown) {
   );
 }
 
-function getLoginToken(
-  msg: AuthLoginResult,
-  snakeKey: 'access_token' | 'refresh_token',
-  camelKey: 'accessToken' | 'refreshToken',
-) {
-  const payload = msg as AuthLoginResult & Record<string, unknown>;
-  return (
-    msg.data?.[snakeKey] ||
-    msg.data?.[camelKey] ||
-    (payload[snakeKey] as string | undefined) ||
-    (payload[camelKey] as string | undefined)
-  );
-}
-
-function getLoginUserInfo(msg: AuthLoginResult) {
-  return msg.data?.user_info || msg.data?.userInfo;
-}
-
 function normalizeLoginUser(
   userInfo: Record<string, unknown> | undefined,
   menus: MenuNavigationItem[],
@@ -503,8 +481,8 @@ function normalizeLoginUser(
       (user.nickName as string | undefined) ||
       (user.account as string | undefined) ||
       (user.username as string | undefined) ||
-      'Admin',
-    access: (user.access as string | undefined) || 'admin',
+      '用户',
+    access: (user.access as string | undefined) || undefined,
   } as ResourcePermissionUser & { menus?: MenuNavigationItem[] };
 }
 
@@ -619,50 +597,27 @@ const Login: React.FC = () => {
         payload.password = MD5.hash(payload.password).toString();
       }
       const msg = await login(payload, { skipErrorHandler: true });
-      if (msg.success !== false && (msg.success || msg.status === 'ok')) {
-        const cookies = new Cookies();
-        const tokenValue = getLoginToken(msg, 'access_token', 'accessToken');
-        if (!tokenValue) {
-          message.error('登录响应缺少访问令牌，请联系管理员');
-          return;
-        }
-        setStoredAccessToken(tokenValue);
-        const refreshTokenValue = getLoginToken(
-          msg,
-          'refresh_token',
-          'refreshToken',
-        );
-        if (refreshTokenValue) {
-          setStoredRefreshToken(refreshTokenValue);
-        }
-        const userInfo = getLoginUserInfo(msg);
-        if (userInfo) {
-          cookies.set(user_key, JSON.stringify(userInfo), {
-            path: '/',
-            sameSite: 'lax',
-          });
-          window.sessionStorage.setItem(
-            currentUserCacheKey,
-            JSON.stringify(userInfo),
-          );
-        }
-
+      if (authSuccess(msg)) {
+        const version = sessionVersion();
+        const identity = msg.data?.user_info ? msg : await fetchSession();
+        const userInfo = identity.data?.user_info;
         let menus: MenuNavigationItem[] = [];
-        let resourcePermissionEnabled = resourcePermissionFromResponse(msg);
-        let dataPermissionEnabled = dataPermissionFromResponse(msg);
+        let resourcePermissionEnabled =
+          resourcePermissionFromResponse(identity);
+        let dataPermissionEnabled = dataPermissionFromResponse(identity);
         let dict: Record<string, unknown> | undefined;
         const epoch = beginDictionarySession();
         let snapshot: Awaited<ReturnType<typeof fetchDict>> | undefined;
         try {
-          const authHeaders = { Authorization: `Bearer ${tokenValue}` };
           const [menuResponse, dictResponse] = await Promise.all([
-            fetchMenus({ headers: authHeaders, skipErrorHandler: true }),
-            fetchDict({ headers: authHeaders, skipErrorHandler: true }),
+            fetchMenus({ skipErrorHandler: true }),
+            fetchDict({ skipErrorHandler: true }),
           ]);
           menus = extractMenus(menuResponse?.data);
           resourcePermissionEnabled =
             resourcePermissionFromResponse(menuResponse);
           dataPermissionEnabled = dataPermissionFromResponse(menuResponse);
+          assertSession(version);
           if (epoch !== dictionaryGeneration()) return;
           if (dictResponse.kind !== 'updated')
             throw new Error('初始化字典不能复用空快照');

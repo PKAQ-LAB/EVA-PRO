@@ -1,3 +1,5 @@
+import { resetSessionVersions } from './versionSync';
+
 export type DictionaryMap = Record<string, Record<string, string>>;
 export interface DictionaryState {
   currentUser?: object;
@@ -18,6 +20,7 @@ const identities = new WeakMap<object, number>();
 let identitySequence = 0;
 export const dictionaryGeneration = () => generation;
 export function beginDictionarySession() {
+  resetSessionVersions();
   generation += 1;
   for (const clear of invalidators) clear();
   return generation;
@@ -38,6 +41,17 @@ export function dictionaryOwner(user?: object) {
   if (!identities.has(user)) identities.set(user, ++identitySequence);
   return `object:${identities.get(user)}`;
 }
+// 没有稳定 ID 的身份只在同一会话内继承对象标识。
+export function replaceMenuSnapshot<T extends object>(
+  user: T,
+  change: Partial<T>,
+): T {
+  const next = { ...user, ...change };
+  const identity = identities.get(user);
+  if (identity !== undefined) identities.set(next, identity);
+  return next;
+}
+
 export function ownedDictionary(state?: DictionaryState) {
   return state?.dictOwner === dictionaryOwner(state?.currentUser) &&
     state?.dictOwner !== undefined &&
@@ -85,15 +99,16 @@ export function createDictionarySync(options: SyncOptions) {
   let followup = false;
   const abort = new AbortController();
   const current = () => active && options.current();
-  const synchronize = (
-    afterWrite = false,
+  const run = (
+    reason: 'background' | 'manual' | 'write',
   ): Promise<Record<string, unknown> | undefined> => {
     if (!current()) return Promise.resolve(undefined);
     if (inflight) {
-      if (afterWrite) followup = true;
+      if (reason === 'write') followup = true;
       return inflight;
     }
     inflight = (async () => {
+      let background = reason === 'background';
       do {
         followup = false;
         const before = options.read();
@@ -116,17 +131,21 @@ export function createDictionarySync(options: SyncOptions) {
           }
         } catch (error) {
           if (!current()) return undefined;
-          if (error instanceof DictionaryIntegrityError)
+          if (error instanceof DictionaryIntegrityError) {
             options.update({
               dict: undefined,
               dictEtag: undefined,
               dictStatus: 'error',
             });
-          else
+          } else if (!background || !before.dict) {
+            // 自动校验失联时保留已验证的快照和页面状态，等待下一次业务响应。
             options.update({
               dictStatus: options.read().dict ? 'stale' : 'error',
             });
+          }
         }
+        // 只有用户写入才会排队补刷，不能吞掉保存后的刷新失败。
+        background = false;
       } while (followup && current());
       return current() ? options.read().dict : undefined;
     })().finally(() => {
@@ -135,7 +154,8 @@ export function createDictionarySync(options: SyncOptions) {
     return inflight;
   };
   return {
-    synchronize,
+    synchronize: (afterWrite = false) => run(afterWrite ? 'write' : 'manual'),
+    synchronizeInBackground: () => run('background'),
     dispose: () => {
       active = false;
       followup = false;

@@ -105,7 +105,8 @@ vi.mock('@/components', () => ({
   PageLoading: () => null,
 }));
 
-vi.mock('@/services/auth', () => ({
+vi.mock('@/services/auth', async (original) => ({
+  ...(await original<typeof import('@/services/auth')>()),
   login: mocks.login,
 }));
 
@@ -120,8 +121,10 @@ vi.mock('@/utils/authState', () => ({
   getLoginReturnPath: (fallback: string) => fallback,
   isAuthExpiredError: () => false,
   redirectToLogin: vi.fn(),
-  setStoredAccessToken: vi.fn(),
-  setStoredRefreshToken: vi.fn(),
+  assertSession: vi.fn(),
+  consumeLoginRedirect: () => false,
+  sessionVersion: () => '',
+  logoutPending: () => false,
 }));
 
 vi.mock('@/utils/DataHelper', () => ({
@@ -165,7 +168,6 @@ describe('menu navigation wiring', () => {
     ];
     mocks.login.mockResolvedValue({
       data: {
-        access_token: 'access-token',
         user_info: { name: 'Tester' },
       },
       status: 'ok',

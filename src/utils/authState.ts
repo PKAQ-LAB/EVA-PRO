@@ -1,7 +1,5 @@
 import { history } from '@umijs/max';
 import { message } from 'antd';
-import Cookies from 'universal-cookie';
-import { access_token, refresh_token, user_key } from '@/constant';
 import { beginDictionarySession } from './dictionaryState';
 
 export const authExpiredCodes = new Set([
@@ -12,8 +10,6 @@ export const authExpiredCodes = new Set([
   '0x000-00023',
 ]);
 
-const accessTokenCacheKey = 'eva_access_token';
-const refreshTokenCacheKey = 'eva_refresh_token';
 let redirectingToLogin: object | undefined;
 
 export function isAuthExpiredCode(code?: string | number) {
@@ -71,71 +67,77 @@ export function isAuthExpiredError(error: unknown) {
   );
 }
 
-export function getStoredAccessToken() {
-  return (
-    new Cookies().get(access_token) ||
-    (typeof window !== 'undefined'
-      ? window.sessionStorage.getItem(accessTokenCacheKey)
-      : '') ||
-    ''
-  );
+// 此版本号只区分浏览器内的账号切换，不能用来认证。
+export const sessionVersionKey = 'eva.session.version';
+export const pendingLogoutKey = 'eva.session.pendingLogout';
+const loginRedirectKey = 'eva.session.loginRedirect';
+export const sessionVersion = () =>
+  localStorage.getItem(sessionVersionKey) || '';
+export const logoutPending = () =>
+  localStorage.getItem(pendingLogoutKey) !== null;
+
+/** 失效确认后的首次登录页启动直接展示表单，随后刷新仍会重新验证。 */
+export function consumeLoginRedirect(pathname: string) {
+  const version = sessionStorage.getItem(loginRedirectKey);
+  if (version === null) return false;
+  sessionStorage.removeItem(loginRedirectKey);
+  return pathname === '/user/login' && version === sessionVersion();
 }
 
-export function setStoredAccessToken(token: string) {
+export function assertSession(version: string) {
+  if (version !== sessionVersion()) throw new Error('登录状态已变更');
+}
+
+export function withSessionLock<T>(operation: () => Promise<T>): Promise<T> {
+  return navigator.locks
+    ? navigator.locks.request('eva.session.mutation', operation)
+    : operation();
+}
+
+export function sessionChanged() {
   redirectingToLogin = undefined;
-  new Cookies().set(access_token, token, { path: '/', sameSite: 'lax' });
-  if (typeof window !== 'undefined') {
-    window.sessionStorage.setItem(accessTokenCacheKey, token);
-  }
-}
-
-export function getStoredRefreshToken() {
-  return (
-    new Cookies().get(refresh_token) ||
-    (typeof window !== 'undefined'
-      ? window.sessionStorage.getItem(refreshTokenCacheKey)
-      : '') ||
-    ''
+  localStorage.setItem(
+    sessionVersionKey,
+    crypto.getRandomValues(new Uint32Array(4)).join('-'),
   );
-}
-
-export function setStoredRefreshToken(token: string) {
-  new Cookies().set(refresh_token, token, { path: '/', sameSite: 'lax' });
-  if (typeof window !== 'undefined') {
-    window.sessionStorage.setItem(refreshTokenCacheKey, token);
-  }
+  clearAuthState();
 }
 
 export function clearAuthState() {
   beginDictionarySession();
-  const cookies = new Cookies();
-  cookies.remove(access_token, { maxAge: -1, path: '/' });
-  cookies.remove(refresh_token, { maxAge: -1, path: '/' });
-  cookies.remove(user_key, { maxAge: -1, path: '/' });
-  if (typeof window !== 'undefined') {
-    window.sessionStorage.removeItem(accessTokenCacheKey);
-    window.sessionStorage.removeItem(refreshTokenCacheKey);
-    window.sessionStorage.removeItem('eva_current_user');
-    window.sessionStorage.removeItem('eva_login_menus');
+  for (const key of [
+    'eva_access_token',
+    'eva_refresh_token',
+    'eva_current_user',
+    'eva_login_menus',
+  ]) {
+    window.sessionStorage.removeItem(key);
   }
 }
 
 export function redirectToLogin() {
   if (redirectingToLogin) return;
   const redirectTask = {};
+  const version = sessionVersion();
   redirectingToLogin = redirectTask;
-  const hadToken = !!getStoredAccessToken();
   clearAuthState();
   const { pathname, search, hash } = history.location;
   if (pathname === '/user/login') return;
   const redirect = encodeURIComponent(`${pathname}${search}${hash}`);
   message.error({
-    content: hadToken ? '登录已失效，请重新登录' : '未登录，请先登录',
+    content: '请重新登录',
     duration: 1,
     onClose: () => {
       // 整页跳转清空 Umi 旧用户状态，新登录会使旧回调失效。
-      if (redirectingToLogin === redirectTask)
-        window.location.replace(`/#/user/login?redirect=${redirect}`);
+      if (redirectingToLogin !== redirectTask || sessionVersion() !== version)
+        return;
+      sessionStorage.setItem(loginRedirectKey, version);
+      window.history.replaceState(
+        null,
+        '',
+        `/#/user/login?redirect=${redirect}`,
+      );
+      window.location.reload();
     },
   });
 }

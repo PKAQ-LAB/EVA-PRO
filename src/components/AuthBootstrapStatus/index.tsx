@@ -1,6 +1,7 @@
-import { useModel } from '@umijs/max';
+import { history, useModel } from '@umijs/max';
 import { Button, Result } from 'antd';
 import React from 'react';
+import { outLogin } from '@/services/auth';
 import PageLoading from '../PageLoading';
 
 export default function AuthBootstrapStatus() {
@@ -18,9 +19,20 @@ export default function AuthBootstrapStatus() {
           : '请检查网络或稍后重试，当前登录信息已保留。'
       }
       extra={
-        <Button type="primary" onClick={() => void refresh()}>
-          重试
-        </Button>
+        <>
+          <Button type="primary" onClick={() => void refresh()}>
+            重试
+          </Button>
+          <Button
+            onClick={() => {
+              void outLogin().catch(() => {});
+              history.replace('/user/login');
+              void refresh();
+            }}
+          >
+            退出登录
+          </Button>
+        </>
       }
     />
   );

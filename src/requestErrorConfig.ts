@@ -1,16 +1,29 @@
-﻿import type { RequestOptions } from '@@/plugin-request/request';
+import type { RequestOptions } from '@@/plugin-request/request';
 import type { RequestConfig } from '@umijs/max';
 import { getIntl } from '@umijs/max';
 import { message, notification } from 'antd';
+import APIS from '@/apis';
 import {
-  getStoredAccessToken,
-  getStoredRefreshToken,
+  assertSession,
   isAuthExpiredCode,
-  isAuthExpiredError,
+  logoutPending,
   redirectToLogin,
+  sessionVersion,
 } from '@/utils/authState';
+import { dictionaryGeneration } from '@/utils/dictionaryState';
 import { trimRequestPayload } from '@/utils/requestPayload';
-import { refreshAccessToken, replayRequest } from '@/utils/tokenRefresh';
+import {
+  needsSessionCheck,
+  recheckSharedSession,
+  SessionRequestInterrupted,
+  SharedSessionLost,
+} from '@/utils/sessionRecovery';
+import {
+  apiPath,
+  replayRequest,
+  webRequestHeaders,
+} from '@/utils/tokenRefresh';
+import { sessionVersions } from '@/utils/versionSync';
 import defaultSettings from '../config/defaultSettings';
 
 // 错误处理方案： 错误类型
@@ -42,59 +55,48 @@ type RetryableRequestOptions = RequestOptions & {
 const authRequestPaths = [
   '/api/auth/login',
   '/api/auth/logout',
-  '/api/auth/getAlpha',
+  '/api/auth/rotate',
 ];
+
+function observeBusinessVersion(
+  config: RequestOptions,
+  response: {
+    headers?: Record<string, unknown>;
+    data?: Partial<ResponseStructure>;
+    status?: number;
+  },
+) {
+  const path = apiPath(config);
+  if (
+    !path ||
+    config._snapshotGeneration !== dictionaryGeneration() ||
+    authRequestPaths.includes(path) ||
+    [
+      '/api/auth/fetchDicts',
+      '/api/auth/fetchMenus',
+      '/api/auth/session',
+    ].includes(path) ||
+    response.status === 401 ||
+    (response.status !== undefined && response.status >= 500) ||
+    isAuthExpiredCode(response.data?.code)
+  )
+    return;
+
+  // 字典页保存成功后会显式刷新，保留无版本头时的行为，避免同一笔写入触发两次请求。
+  const afterDictionaryWrite =
+    config.method?.toUpperCase() === 'POST' &&
+    response.data?.success === true &&
+    (path === APIS.DICT_EDIT || path.startsWith(`${APIS.DICT_DEL}/`));
+  sessionVersions().observe(response.headers, undefined, afterDictionaryWrite);
+}
 
 const wait = (timeout: number) =>
   new Promise((resolve) => globalThis.setTimeout(resolve, timeout));
 
-function getAuthErrorCode(payload?: ResponseStructure) {
-  return payload?.errorCode ?? payload?.code;
-}
-
-function isAuthRequest(url?: string) {
-  if (!url) return false;
-  return authRequestPaths.some((path) => url.includes(path));
-}
-function isStaleAuthRequest(config: RetryableRequestOptions) {
-  const authorization =
-    config.headers?.Authorization ?? config.headers?.authorization;
-  return (
-    typeof authorization === 'string' &&
-    authorization.startsWith('Bearer ') &&
-    authorization.slice(7) !== getStoredAccessToken()
-  );
-}
-
-async function refreshAndReplayRequest(config: RetryableRequestOptions) {
-  const originalAccessToken = getStoredAccessToken();
-  const originalRefreshToken = getStoredRefreshToken();
-  try {
-    const token = await refreshAccessToken();
-    if (getStoredAccessToken() !== token) throw new Error('登录状态已变更');
-    return replayRequest(
-      {
-        ...config,
-        _retryAuth: true,
-      },
-      token,
-    );
-  } catch (error) {
-    // 拒绝经 Promise 传播后，失效副作用前必须再次确认仍属于原会话。
-    if (
-      getStoredAccessToken() !== originalAccessToken ||
-      getStoredRefreshToken() !== originalRefreshToken
-    )
-      throw new Error('登录状态已变更');
-    if (isAuthExpiredError(error)) {
-      redirectToLogin();
-    }
-    throw error;
-  }
-}
-
 async function retryGetRequest(config: RetryableRequestOptions) {
   await wait(300);
+  if (config._sessionVersion !== undefined)
+    assertSession(config._sessionVersion);
   return replayRequest({
     ...config,
     _retryCount: (config._retryCount ?? 0) + 1,
@@ -141,6 +143,11 @@ export const errorConfig: RequestConfig = {
     },
     errorHandler: (error: any, opts?: { skipErrorHandler?: boolean }) => {
       if (opts?.skipErrorHandler) throw error;
+      if (error instanceof SharedSessionLost) return;
+      if (error instanceof SessionRequestInterrupted) {
+        message.warning(error.message);
+        return;
+      }
       // 业务错误：errorThrower 抛出的 BizError
       if (error.name === 'BizError') {
         const errorInfo = error.info;
@@ -204,19 +211,33 @@ export const errorConfig: RequestConfig = {
   // 请求拦截器：补全标准 Header（Accept / Content-Type / device / version）
   requestInterceptors: [
     (config: RequestOptions) => {
-      const token = getStoredAccessToken();
+      const path = apiPath(config);
+      if (!path) return { ...config, withCredentials: false };
+      if (config._sessionVersion !== undefined)
+        assertSession(config._sessionVersion);
+      if (logoutPending() && !authRequestPaths.includes(path))
+        throw new Error('已退出登录');
+      const write = !['GET', 'HEAD', 'OPTIONS'].includes(
+        (config.method || 'GET').toUpperCase(),
+      );
       const headers = {
         Accept: 'application/json',
-        'Content-Type': 'application/json; charset=utf-8',
+        ...(config.data instanceof FormData
+          ? {}
+          : { 'Content-Type': 'application/json; charset=utf-8' }),
         Pragma: 'no-cache',
         'Cache-Control': 'no-cache',
         device: 'pc',
         version: defaultSettings.version ?? '',
         ...(config.headers || {}),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(write ? webRequestHeaders : {}),
       };
       return {
         ...config,
+        withCredentials: true,
+        _sessionVersion: sessionVersion(),
+        _snapshotGeneration:
+          config._snapshotGeneration ?? dictionaryGeneration(),
         data: trimRequestPayload(config.data),
         params: trimRequestPayload(config.params),
         headers,
@@ -224,40 +245,50 @@ export const errorConfig: RequestConfig = {
     },
   ],
 
-  // 响应拦截器：鉴权失效时尝试刷新 token 并重放原请求；GET 网络无响应时做一次轻量重试。
+  // 响应拦截器：忽略其他会话的迟到响应；GET 网络无响应时最多重试一次。
   responseInterceptors: [
     [
       async (response: any) => {
-        const payload = response?.data as ResponseStructure | undefined;
-        const config = response?.config as RetryableRequestOptions | undefined;
-        if (
-          payload?.success === false &&
-          isAuthExpiredCode(getAuthErrorCode(payload)) &&
-          config &&
-          !isAuthRequest(config.url)
-        ) {
-          if (isStaleAuthRequest(config)) throw new Error('登录状态已变更');
-          if (!config._retryAuth) return refreshAndReplayRequest(config);
-        }
+        const config = response?.config;
+        if (config?._sessionVersion !== undefined)
+          assertSession(config._sessionVersion);
+        if (config) observeBusinessVersion(config, response);
         return response;
       },
       async (error: any) => {
         const config = (error?.config || error?.response?.config) as
           | RetryableRequestOptions
           | undefined;
-        const status = error?.response?.status;
-        if (status === 401 && config && !isAuthRequest(config.url)) {
-          if (isStaleAuthRequest(config)) throw new Error('登录状态已变更');
-          if (!config._retryAuth) return refreshAndReplayRequest(config);
-        }
+        if (config?._sessionVersion !== undefined)
+          assertSession(config._sessionVersion);
         const method = (config?.method || 'GET').toUpperCase();
+        const path = config && apiPath(config);
+        if (
+          config &&
+          path &&
+          path !== '/api/auth/session' &&
+          !authRequestPaths.includes(path) &&
+          !logoutPending() &&
+          needsSessionCheck(error)
+        ) {
+          const version = config._sessionVersion ?? sessionVersion();
+          await recheckSharedSession(version);
+          assertSession(version);
+          // HttpOnly Cookie 对脚本不可见，恢复响应也没有租户或设备编号。
+          // 中止原操作，避免在另一个仍然有效的身份下重新读取或写入。
+          throw new SessionRequestInterrupted();
+        }
+        if (config && error?.response)
+          observeBusinessVersion(config, error.response);
         const canRetryGet =
           config &&
           method === 'GET' &&
           !error?.response &&
           error?.request &&
           (config._retryCount ?? 0) < 1 &&
-          !isAuthRequest(config.url) &&
+          !!path &&
+          !authRequestPaths.includes(path) &&
+          !config.signal?.aborted &&
           (typeof navigator === 'undefined' || navigator.onLine);
         if (canRetryGet) {
           return retryGetRequest(config);

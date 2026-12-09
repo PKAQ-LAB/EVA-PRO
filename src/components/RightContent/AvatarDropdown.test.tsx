@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AvatarDropdown } from './AvatarDropdown';
 
 const mocks = vi.hoisted(() => ({
-  clearAuthState: vi.fn(),
   historyReplace: vi.fn(),
   outLogin: vi.fn(),
   setInitialState: vi.fn(),
@@ -25,6 +24,7 @@ vi.mock('@ant-design/icons', () => ({
 
 vi.mock('@umijs/max', () => ({
   history: {
+    location: { pathname: '/dashboard', search: '?tab=active' },
     replace: mocks.historyReplace,
     push: mocks.historyPush,
   },
@@ -42,10 +42,6 @@ vi.mock('antd', () => ({
 
 vi.mock('@/services/auth', () => ({
   outLogin: mocks.outLogin,
-}));
-
-vi.mock('@/utils/authState', () => ({
-  clearAuthState: mocks.clearAuthState,
 }));
 
 vi.mock('../HeaderDropdown', () => ({
@@ -87,10 +83,11 @@ describe('AvatarDropdown logout', () => {
     fireEvent.click(getByRole('button', { name: '账户菜单' }));
 
     await waitFor(() => {
-      expect(mocks.outLogin).toHaveBeenCalledWith({
-        skipErrorHandler: true,
-      });
-      expect(mocks.clearAuthState).toHaveBeenCalledTimes(1);
+      expect(mocks.outLogin).toHaveBeenCalledOnce();
+      expect(
+        mocks.setInitialState.mock.calls[0][0]({ currentUser: { id: 'old' } })
+          .currentUser,
+      ).toBeUndefined();
       expect(mocks.historyReplace).toHaveBeenCalledWith({
         pathname: '/user/login',
         search: 'redirect=%2Fdashboard%3Ftab%3Dactive',

@@ -29,7 +29,10 @@ vi.mock('@umijs/max', () => ({
     setInitialState: mocks.setInitialState,
   }),
 }));
-vi.mock('@/services/auth', () => ({ login: mocks.login }));
+vi.mock('@/services/auth', async (original) => ({
+  ...(await original<typeof import('@/services/auth')>()),
+  login: mocks.login,
+}));
 vi.mock('@/services/user', () => ({
   fetchMenus: mocks.menus,
   fetchDict: mocks.dict,
@@ -48,7 +51,6 @@ beforeEach(() => {
     resourcePermissionEnabled: false,
     dataPermissionEnabled: true,
     data: {
-      access_token: 'test-token',
       user_info: {
         name: '当前身份',
         resourcePermissionEnabled: false,
