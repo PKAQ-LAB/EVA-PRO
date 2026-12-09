@@ -14,12 +14,20 @@ import type { ModuleResource } from './data.d';
 import ModuleLineAOEForm, { type LineModalType } from './lineaoeform';
 
 export interface ModuleLineListProps {
+  // 主记录下的明细集合。
   lines: ModuleResource[];
+  // 更新明细集合的方法。
   setLines: (lines: ModuleResource[]) => void;
+  // 是否只允许查看。
   readOnly?: boolean;
+  // 窗口可见性变化通知。
   onDialogOpenChange?: (open: boolean) => void;
 }
 
+/**
+ * 展示模块资源列表。
+ * 在当前模块内管理资源行的增删改查。
+ */
 const ModuleLineList: React.FC<ModuleLineListProps> = ({
   lines,
   setLines,
@@ -43,8 +51,14 @@ const ModuleLineList: React.FC<ModuleLineListProps> = ({
     return () => onDialogOpenChange?.(false);
   }, [modalType, onDialogOpenChange]);
   useEffect(() => {
+    // 进入只读状态后收起资源编辑窗口。
     if (readOnly && modalType !== 'view') setModalType('');
   }, [readOnly, modalType]);
+
+  /**
+   * 查看模块资源。
+   * 按当前行定位只读明细。
+   */
   const handleView = (record: ModuleResource) => {
     setViewRecord({ ...record });
     setModalType('view');
@@ -53,26 +67,46 @@ const ModuleLineList: React.FC<ModuleLineListProps> = ({
     | Record<string, string>
     | undefined;
 
+  /**
+   * 新增模块资源。
+   * 切换到新增模式，避免回填已有明细。
+   */
   const handleAdd = () => {
+    // 只允许可写模块添加资源。
     if (!writable.current) return;
     setEditIndex('');
     setModalType('create');
   };
 
+  /**
+   * 编辑模块资源。
+   * 用明细位置定位需要回填的记录。
+   */
   const handleEdit = (index: number) => {
+    // 只允许可写模块编辑资源。
     if (!writable.current) return;
     setEditIndex(index);
     setModalType('edit');
   };
 
+  /**
+   * 删除模块资源。
+   * 在当前明细集合中移除目标行。
+   */
   const handleDelete = (index: number) => {
+    // 只允许可写模块移除资源。
     if (!writable.current) return;
     const next = [...lines];
     next.splice(index, 1);
     setLines(next);
   };
 
+  /**
+   * 确认删除模块资源。
+   * 在用户确认后再移除选中的模块资源。
+   */
   const confirmDelete = (index: number) => {
+    // 准备删除前重新检查写入状态。
     if (!writable.current) return;
     modal.confirm({
       title: '确定要删除吗？',
@@ -157,6 +191,7 @@ const ModuleLineList: React.FC<ModuleLineListProps> = ({
           setModalType={setModalType}
           lines={lines}
           setLines={(next) => {
+            // 确认后仍可写才更新资源集合。
             if (writable.current) setLines(next);
           }}
           editIndex={editIndex}

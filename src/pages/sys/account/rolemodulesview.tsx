@@ -7,14 +7,25 @@ import { listRoleModules } from '../role/service';
 import type { RoleItem } from './data.d';
 
 interface GrantedNode extends RoleModuleNode {
+  // 是否已经授予。
   granted: boolean;
+  // 授权模块的直接下级。
   children?: GrantedNode[];
 }
 
+/**
+ * 构建已授权模块树。
+ * 保留获得授权的节点及展示它们所需的上级路径。
+ */
 function grantedTree(
   data: NonNullable<RoleModuleResponse['data']>,
 ): GrantedNode[] {
   const checked = new Set(data.checked ?? []);
+
+  /**
+   * 筛选授权分支。
+   * 递归收集当前节点及下级的授权信息。
+   */
   const visit = (nodes: RoleModuleNode[]): GrantedNode[] =>
     nodes.flatMap((node) => {
       const selected = new Set(
@@ -25,6 +36,8 @@ function grantedTree(
       );
       const children = visit(node.children ?? []);
       const granted = checked.has(node.id) || resources.length > 0;
+
+      // 去掉未授权且无授权后代的分支。
       if (!granted && !children.length) return [];
       // 父目录只为保留结构，不把候选节点或资源当成该角色的授权。
       return [
@@ -39,17 +52,26 @@ function grantedTree(
   return visit(data.modules ?? []);
 }
 
+/**
+ * 展示角色的模块授权。
+ * 仅展示所选角色可读取的模块与资源。
+ */
 export default function RoleModulesView({
   role,
   onClose,
 }: {
+  // 当前授权角色。
   role: RoleItem;
+  // 关闭当前窗口的回调。
   onClose: () => void;
 }) {
   const canAction = useMenuAccess('/sys/role');
   const [state, setState] = useState<{
+    // 是否正在加载。
     loading: boolean;
+    // 当前记录集合。
     records: GrantedNode[];
+    // 当前捕获的错误。
     error?: string;
   }>({ loading: true, records: [] });
   const roleId = role.id;
@@ -58,6 +80,8 @@ export default function RoleModulesView({
     let active = true;
     setState({ loading: true, records: [] });
     setExpandedKeys([]);
+
+    // 没有角色或未获读取权时清空展示。
     if (!roleId?.trim() || !canAction('read')) {
       setState({
         loading: false,
@@ -70,9 +94,17 @@ export default function RoleModulesView({
     }
     void listRoleModules(roleId)
       .then((response) => {
+        // 忽略关闭窗口后或无权查看的响应。
         if (!active || !canAction('read')) return;
+
+        // 模块授权读取失败时不展示不完整结果。
         if (response.success !== true || !response.data) throw new Error();
         const records = grantedTree(response.data);
+
+        /**
+         * 收集父节点标识。
+         * 为展开上级路径准备节点键集合。
+         */
         const parentKeys = (nodes: GrantedNode[]): string[] =>
           nodes.flatMap((node) =>
             node.children?.length
@@ -83,9 +115,19 @@ export default function RoleModulesView({
         setState({ loading: false, records });
       })
       .catch((error: unknown) => {
+        // 过期请求不得改变当前错误状态。
         if (!active || !canAction('read')) return;
-        const status = (error as { response?: { status?: number } } | undefined)
-          ?.response?.status;
+        const status = (
+          error as
+            | {
+                // 接口原始响应。
+                response?: {
+                  // 请求返回的状态码。
+                  status?: number;
+                };
+              }
+            | undefined
+        )?.response?.status;
         setState({
           loading: false,
           records: [],

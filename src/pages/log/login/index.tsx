@@ -53,9 +53,18 @@ const fields: [keyof LoginLogItem, string][] = [
   ['logoutReason', '退出原因'],
   ['utcCreate', '记录时间'],
 ];
+
+/**
+ * 显示登录结果。
+ * 将结果标记换成便于识别的文字。
+ */
 const resultText = (value: unknown) =>
   value === true ? '成功' : value === false ? '失败' : '—';
 
+/**
+ * 查看历史登录日志。
+ * 分开判断列表和详情权限，按条件查询登录记录。
+ */
 export default function LoginLogPage() {
   const canAction = useMenuAccess('/log/login');
   const { initialState, loading, error } = useModel('@@initialState');
@@ -68,9 +77,13 @@ export default function LoginLogPage() {
   const view = useRecordView<LoginLogItem>();
   const [listError, setListError] = useState(false);
   const [form] = Form.useForm<{
+    // 登录账号。
     account?: string;
+    // 用户姓名。
     userName?: string;
+    // 请求是否成功。
     success?: 'true' | 'false';
+    // 查询记录时间范围。
     time?: [Dayjs, Dayjs];
   }>();
   const [query, setQuery] = useState<LoginLogQuery>({});
@@ -83,11 +96,20 @@ export default function LoginLogPage() {
   useEffect(() => {
     view.close();
   }, [user, loading, error]);
+
+  /**
+   * 查看登录快照。
+   * 在读取前后核对详情权限，防止撤权后回填。
+   */
   const show = (record: LoginLogItem) => {
+    // 仅查看有标识且可读的登录记录。
     if (!record.id || !permission.current('read')) return;
     void view.read(record.id, async () => {
+      // 发起详情请求前核对读取资格。
       if (!permission.current('read')) throw new Error('无权限');
       const response = await getLoginLog(record.id);
+
+      // 不回填权限变更前发起的登录详情。
       if (!permission.current('read')) throw new Error('权限已变更');
       return response;
     });
@@ -218,12 +240,17 @@ export default function LoginLogPage() {
               }}
               onRequestError={() => setListError(true)}
               request={async (params) => {
+                // 未获列表授权时跳过请求。
                 if (!permission.current('list'))
                   return { data: [], total: 0, success: false };
                 setListError(false);
                 const response = await queryLoginLogs(params);
+
+                // 丢弃权限撤销后返回的登录记录。
                 if (!permission.current('list'))
                   return { data: [], total: 0, success: false };
+
+                // 登录日志请求失败时显示错误状态。
                 if (response.success === false)
                   throw new Error('登录日志读取失败');
                 return response;

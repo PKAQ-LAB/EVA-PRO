@@ -38,6 +38,10 @@ import { deleteOrgs, getOrg, queryOrgs, sortOrgs } from './service';
 
 const { Search } = Input;
 
+/**
+ * 管理组织树。
+ * 协调组织筛选、上下级调整与同级排序。
+ */
 const SysOrganizationPage: React.FC = () => {
   const canAction = useMenuAccess('/sys/organization');
   const { initialState } = useModel('@@initialState');
@@ -52,10 +56,22 @@ const SysOrganizationPage: React.FC = () => {
   const canSave = canAction('create');
   const canDelete = canAction('delete');
   const canSort = canAction('sort');
+
+  /**
+   * 核对组织读取权限。
+   * 判断当前用户能否读取目标组织记录。
+   */
   const canRead = (_record: OrgItem) => canAction('read');
+
+  /**
+   * 检查部门写入资格。
+   * 根据当前操作上下文判断能否修改部门。
+   */
   const canWrite = () => canAction('update');
   const queryScope = useId();
   const queryIdentity = useRef({ user: initialState?.currentUser, version: 0 });
+
+  // 切换用户后重新隔离组织树查询。
   if (queryIdentity.current.user !== initialState?.currentUser)
     queryIdentity.current = {
       user: initialState?.currentUser,
@@ -63,13 +79,22 @@ const SysOrganizationPage: React.FC = () => {
     };
   const intl = useIntl();
   const view = useRecordView<OrgItem>();
+
+  /**
+   * 查看部门。
+   * 按选中记录展示只读资料。
+   */
   const handleView = (record: OrgItem) => {
+    // 无权读取当前部门时不打开详情。
     if (!canRead(record)) return;
     setCurrentItem({ id: record.id });
     setOperateType('view');
     void view.read(record.id, async () => {
+      // 获取资料前再次核验组织读取权限。
       if (!canRead(record)) throw new Error('无权限查看部门');
       const res = await getOrg(record.id);
+
+      // 不展示权限撤销后返回的组织资料。
       if (!canRead(record)) throw new Error('权限已变更');
       return res;
     });
@@ -84,8 +109,11 @@ const SysOrganizationPage: React.FC = () => {
     queryKey: ['sys', 'orgs', queryScope, queryIdentity.current.version],
     enabled: canList,
     queryFn: async () => {
+      // 列表未授权时不请求组织树。
       if (!canAction('list')) return [];
       const res = await queryOrgs();
+
+      // 返回时复核组织列表权限。
       if (!canAction('list')) return [];
       return (res?.data ?? []) as OrgItem[];
     },
@@ -104,11 +132,22 @@ const SysOrganizationPage: React.FC = () => {
         : allData,
     [allData, searchName],
   );
+
+  /**
+   * 刷新部门树。
+   * 在操作结束后重新读取部门数据。
+   */
   const refresh = () => {
+    // 仍可读取组织列表时才重新拉取。
     if (canAction('list')) return orgsQuery.refetch();
   };
 
+  /**
+   * 新增部门。
+   * 根据所选上级准备新增节点的表单。
+   */
   const handleAdd = (record?: OrgItem) => {
+    // 禁止在不可维护的组织下创建部门。
     if (
       !canAction('create') ||
       (record && (record.status !== '0001' || record.frozen === 9999))
@@ -119,9 +158,16 @@ const SysOrganizationPage: React.FC = () => {
     setOperateType('create');
   };
 
+  /**
+   * 编辑部门。
+   * 使用所选记录回填编辑窗口。
+   */
   const handleEdit = (record: OrgItem) => {
+    // 只允许修改可维护且状态正常的组织。
     if (!canWrite() || record.status !== '0001' || record.frozen === 9999)
       return;
+
+    // 缺失部门标识时提示无法编辑。
     if (!record.id) {
       modal.warning({ title: '提示', content: '没有选择记录' });
       return;
@@ -129,31 +175,50 @@ const SysOrganizationPage: React.FC = () => {
     setCurrentItem({ id: record.id });
     setOperateType('edit');
     void view.read(record.id, async () => {
+      // 加载部门前检查更新权限。
       if (!canWrite()) throw new Error('无权限编辑部门');
       const res = await getOrg(record.id);
+
+      // 回填编辑窗口前复核修改权限。
       if (!canWrite()) throw new Error('权限已变更');
       return res;
     });
   };
 
+  /**
+   * 删除部门。
+   * 在删除前检查是否仍有下级节点。
+   */
   const handleDelete = async (record: OrgItem) => {
+    // 删除部门前检查资源授权。
     if (!canAction('delete')) return;
     const current = findTreeNode(live.current.allData, record.id);
+
+    // 排除已失效、只读或受限的部门。
     if (!current || current.frozen === 9999 || current.status !== '0001')
       return;
     const [blockItem] = getDeleteBlockers(live.current.allData, [record.id]);
+
+    // 先处理仍有关联下级的部门。
     if (blockItem) {
       msg.error(`错误：[${record.name}] 存在子节点，无法删除`);
       return;
     }
     const res = await deleteOrgs([record.id]);
+
+    // 删除成功后清除选中状态并刷新。
     if (res.success) {
       setSelectedRowKeys((keys) => keys.filter((key) => key !== record.id));
       refresh();
     }
   };
 
+  /**
+   * 删除多条记录。
+   * 对勾选的记录执行批量删除。
+   */
   const handleBatchDelete = async (ids: string[]) => {
+    // 只有授权完整且选中项有效时才能批量删除。
     if (
       !canAction('delete') ||
       !ids.length ||
@@ -161,6 +226,8 @@ const SysOrganizationPage: React.FC = () => {
       !ids.every((id) => live.current.selectedRowKeys.includes(id))
     )
       return;
+
+    // 逐个确认目标仍在树中且允许删除。
     if (
       ids.some((id) => {
         const record = findTreeNode(live.current.allData, id);
@@ -169,18 +236,27 @@ const SysOrganizationPage: React.FC = () => {
     )
       return;
     const [blockItem] = getDeleteBlockers(live.current.allData, ids);
+
+    // 不允许批量删除遗留未处理的子部门。
     if (blockItem) {
       msg.error(`错误：[${blockItem.name}] 存在子节点，无法删除`);
       return;
     }
     const res = await deleteOrgs(ids);
+
+    // 批量删除成功后刷新组织树。
     if (res.success) {
       setSelectedRowKeys([]);
       refresh();
     }
   };
 
+  /**
+   * 确认删除部门。
+   * 在用户确认后再移除选中的部门。
+   */
   const confirmDelete = (record: OrgItem) => {
+    // 无权删除时不打开确认框。
     if (!canAction('delete')) return;
     modal.confirm({
       title: '确定要删除吗？',
@@ -192,7 +268,12 @@ const SysOrganizationPage: React.FC = () => {
     });
   };
 
+  /**
+   * 确认批量删除。
+   * 在用户确认前保留当前选中集合。
+   */
   const confirmBatchDelete = () => {
+    // 无权删除时不显示批量确认。
     if (!canAction('delete')) return;
     const ids = [...live.current.selectedRowKeys];
     modal.confirm({
@@ -205,10 +286,19 @@ const SysOrganizationPage: React.FC = () => {
     });
   };
 
+  /**
+   * 调整同级顺序。
+   * 根据目标位置提交相邻节点的排序变更。
+   */
   const handleSort = async (record: OrgItem, direction: 'up' | 'down') => {
+    // 筛选中或没有排序权限时禁止移动。
     if (!canAction('sort') || live.current.searchName) return;
     const move = getSiblingMove(live.current.allData, record.id, direction);
+
+    // 没有相邻节点时保持原位。
     if (!move) return;
+
+    // 只在允许调整的部门之间交换顺序。
     if (
       move.current.status !== '0001' ||
       move.current.frozen === 9999 ||
@@ -220,6 +310,8 @@ const SysOrganizationPage: React.FC = () => {
       oldSort: move.current.orders,
       newSort: move.target.orders,
     });
+
+    // 保存成功后读取后台的实际排序。
     if (res.success) refresh();
   };
 
@@ -232,7 +324,10 @@ const SysOrganizationPage: React.FC = () => {
       width: 150,
       align: 'right',
       render: (text, record) => {
+        // 受限部门不显示操作入口。
         if (record.status !== '0001') return '';
+
+        // 筛选、只读或无授权时隐藏排序操作。
         if (searchName || !canSort || record.frozen === 9999) return text;
         const moveDown = getSiblingMove(allData, record.id, 'down');
         const moveUp = getSiblingMove(allData, record.id, 'up');

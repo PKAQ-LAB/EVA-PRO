@@ -1,20 +1,30 @@
 import { Col, Form, Row, Skeleton } from 'antd';
 
 export interface RecordAudit {
+  // 创建人。
   createBy?: string;
+  // 创建时间。
   utcCreate?: string;
+  // 最后修改人。
   modifyBy?: string;
+  // 最后修改时间。
   utcModify?: string;
 }
 
-/** 审计字段不注册进业务表单，避免查看值进入保存载荷。 */
+/**
+ * 审计字段不注册进业务表单，避免查看值进入保存载荷。
+ * 将人员与时间按只读字段排列。
+ */
 export default function RecordAuditFields({
   record,
   loading = false,
   unavailable = false,
 }: {
+  // 当前业务记录。
   record: RecordAudit;
+  // 是否正在加载。
   loading?: boolean;
+  // 记录是否不可用。
   unavailable?: boolean;
 }) {
   return (

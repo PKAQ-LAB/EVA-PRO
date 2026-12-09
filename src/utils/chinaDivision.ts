@@ -2,13 +2,18 @@ import hkMoTwSource from 'china-division/dist/HK-MO-TW.json';
 import pcaSource from 'china-division/dist/pca-code.json';
 
 export type GeographicOption = {
+  // 选项显示文本。
   label: string;
+  // 条目的唯一键。
   key: string;
 };
 
 type DivisionNode = {
+  // 业务编码。
   code: string;
+  // 显示名称。
   name: string;
+  // 树节点的直接下级。
   children?: DivisionNode[];
 };
 
@@ -20,10 +25,22 @@ const specialRegions: GeographicOption[] = [
   { label: '澳门特别行政区', key: '820000' },
 ];
 
+/**
+ * 提取省级区划键。
+ * 将区划编码换算为省级索引。
+ */
 const toProvinceKey = (code: string) => `${code}0000`;
 
+/**
+ * 提取市级区划键。
+ * 将区划编码换算为城市索引。
+ */
 const toCityKey = (code: string) => (code.length === 4 ? `${code}00` : code);
 
+/**
+ * 生成区划选项。
+ * 将行政区划名称与编码组织成选项。
+ */
 const toOption = (item: DivisionNode): GeographicOption => ({
   label: item.name,
   key: toCityKey(item.code),
@@ -37,6 +54,10 @@ export const provinceOptions: GeographicOption[] = [
   ...specialRegions,
 ];
 
+/**
+ * 获取城市选项。
+ * 按所在省份筛选可用的城市数据。
+ */
 export const getCityOptions = (provinceKey: string): GeographicOption[] => {
   const provinceCode =
     provinceKey.length === 2 ? provinceKey : provinceKey.slice(0, 2);
@@ -44,6 +65,7 @@ export const getCityOptions = (provinceKey: string): GeographicOption[] => {
     (item) => item.code === provinceCode,
   );
 
+  // 按省份取得对应城市选项。
   if (province) {
     const children = province.children ?? [];
     const cityNodes = directAdminCodes.has(provinceCode)
@@ -54,6 +76,8 @@ export const getCityOptions = (provinceKey: string): GeographicOption[] => {
   }
 
   const specialRegion = specialRegions.find((item) => item.key === provinceKey);
+
+  // 无法识别的特殊区划不生成候选项。
   if (!specialRegion) {
     return [];
   }

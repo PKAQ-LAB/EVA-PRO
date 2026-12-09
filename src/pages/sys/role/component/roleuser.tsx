@@ -15,12 +15,20 @@ import type { RoleUserItem } from '../data.d';
 import { listRoleUsers, saveRoleUsers } from '../service';
 
 export interface RoleUserProps {
+  // 窗口是否打开。
   open: boolean;
+  // 授权目标角色标识。
   roleId: string | null;
+  // 关闭当前窗口的回调。
   onClose: () => void;
+  // 操作成功后的通知。
   onSuccess: () => void;
 }
 
+/**
+ * 分配角色用户。
+ * 按部门加载人员并回显已授权用户。
+ */
 const RoleUserModal: React.FC<RoleUserProps> = ({
   open,
   roleId,
@@ -40,9 +48,12 @@ const RoleUserModal: React.FC<RoleUserProps> = ({
     setReady(false);
     setRecords([]);
     setChecked([]);
+
+    // 打开有效角色授权窗口后再请求用户。
     if (!open || !roleId || !canAction('grantUser')) return;
     queryOrgs()
       .then((res) => {
+        // 只将最新部门信息交给仍有权限的角色窗口。
         if (
           request === requestId.current &&
           canAction('grantUser') &&
@@ -57,6 +68,10 @@ const RoleUserModal: React.FC<RoleUserProps> = ({
     };
   }, [open, roleId, canAction]);
 
+  /**
+   * 加载部门用户。
+   * 根据当前筛选范围更新候选用户列表。
+   */
   const loadUsers = async (
     id: string,
     deptId?: string,
@@ -65,27 +80,47 @@ const RoleUserModal: React.FC<RoleUserProps> = ({
     setReady(false);
     try {
       const res = await listRoleUsers(id, deptId);
+
+      // 忽略过期或无权接收的人员结果。
       if (request !== requestId.current || !canAction('grantUser')) return;
+
+      // 授权查询异常时禁止带空集合保存。
       if (res.success !== true) throw new Error('授权用户读取失败');
       setRecords(res.data?.users ?? []);
       setChecked(res.data?.checked ?? []);
       setReady(true);
     } catch {
+      // 读取失败后撤销当前窗口的就绪状态。
       if (request === requestId.current) setReady(false);
     }
   };
+
+  /**
+   * 按部门筛选用户。
+   * 用树节点标识更新用户列表的查询范围。
+   */
   const handleTreeSelect = async (selectedKeys: React.Key[]) => {
+    // 必须具备目标角色和人员授权权限。
     if (!roleId || !canAction('grantUser')) return;
     await loadUsers(roleId, selectedKeys[0]?.toString());
   };
 
+  /**
+   * 保存角色用户授权。
+   * 仅在当前目标和已有授权均已就绪时提交选中集合。
+   */
   const handleSubmit = async () => {
+    // 提交前再次核对分配人员资格。
     if (!canAction('grantUser')) return;
+
+    // 人员列表加载完毕后才允许提交。
     if (!roleId || !ready || loading) return;
     setLoading(true);
     try {
       const users = checked.map((id) => ({ userId: id }));
       const res = await saveRoleUsers(roleId, users);
+
+      // 授权成功且权限仍有效时刷新外层列表。
       if (res.success && canAction('grantUser')) {
         onClose();
         onSuccess();

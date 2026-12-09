@@ -7,14 +7,23 @@ import type { ModuleResource } from './data.d';
 export type LineModalType = '' | 'create' | 'edit' | 'view';
 
 export interface ModuleLineAOEFormProps {
+  // 明细窗口操作模式。
   modalType: LineModalType;
+  // 切换明细窗口模式的方法。
   setModalType: (v: LineModalType) => void;
+  // 主记录下的明细集合。
   lines: ModuleResource[];
+  // 更新明细集合的方法。
   setLines: (lines: ModuleResource[]) => void;
+  // 当前编辑行下标。
   editIndex: number | '';
+  // 切换编辑行的方法。
   setEditIndex: (v: number | '') => void;
+  // 资源类型字典选项。
   resourceTypeDict?: Record<string, string>;
+  // 当前查看的记录。
   viewRecord?: ModuleResource;
+  // 是否只允许查看。
   readOnly?: boolean;
 }
 
@@ -29,6 +38,10 @@ const formItemLayout = {
   wrapperCol: { flex: 'auto' },
 };
 
+/**
+ * 编辑模块资源。
+ * 在所属模块下维护资源路径、类型和动作键。
+ */
 const ModuleLineAOEForm: React.FC<ModuleLineAOEFormProps> = ({
   modalType,
   setModalType,
@@ -54,8 +67,11 @@ const ModuleLineAOEForm: React.FC<ModuleLineAOEFormProps> = ({
   }, [modalType, editIndex, readOnly]);
 
   useEffect(() => {
+    // 展示资源详情时不初始化编辑字段。
     if (modalType === '' || isView) return;
     form.resetFields();
+
+    // 从当前资源行回填表单。
     if (editIndex !== '' && lines[editIndex]) {
       form.setFieldsValue(lines[editIndex]);
       return;
@@ -63,10 +79,17 @@ const ModuleLineAOEForm: React.FC<ModuleLineAOEFormProps> = ({
     form.setFieldsValue({ resourceType: 'GET' });
   }, [modalType, editIndex, lines, form, isView, viewRecord]);
 
+  /**
+   * 保存模块资源。
+   * 校验当前行后将新增或编辑结果写回明细集合。
+   */
   const handleSaveClick = async () => {
+    // 只接受可编辑窗口提交的资源。
     if (disabled || (modalType !== 'create' && modalType !== 'edit')) return;
     const request = session.current;
     const values = await form.validateFields().catch(() => undefined);
+
+    // 丢弃窗口切换前的校验结果。
     if (!values || request !== session.current) return;
     const exist = lines.find(
       (value, index) =>
@@ -79,6 +102,8 @@ const ModuleLineAOEForm: React.FC<ModuleLineAOEFormProps> = ({
               (value.actionKey?.trim() || null),
         ),
     );
+
+    // 重复资源不得加入模块。
     if (exist) {
       modal.warning({
         title: '资源重复',
@@ -87,6 +112,8 @@ const ModuleLineAOEForm: React.FC<ModuleLineAOEFormProps> = ({
       return;
     }
     const next = [...lines];
+
+    // 按原索引替换编辑后的资源。
     if (editIndex !== '') {
       next[editIndex] = {
         ...next[editIndex],
@@ -167,6 +194,7 @@ const ModuleLineAOEForm: React.FC<ModuleLineAOEFormProps> = ({
           form={form}
           {...formItemLayout}
           onSubmitCapture={(event) => {
+            // 禁用时阻止隐式表单提交。
             if (disabled) {
               event.preventDefault();
               event.stopPropagation();

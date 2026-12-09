@@ -1,7 +1,10 @@
 import { useAccess, useModel } from '@umijs/max';
 import { useCallback, useEffect, useRef } from 'react';
 
-/** 每个回调绑定当前身份，旧身份的异步流程不能借新身份继续操作。 */
+/**
+ * 每个回调绑定当前身份，旧身份的异步流程不能借新身份继续操作。
+ * 为当前页面提供按动作键查询资源的入口。
+ */
 export default function useMenuAccess(menuIdentifier: string) {
   const access = useAccess();
   const { initialState, loading, error } = useModel('@@initialState');

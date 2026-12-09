@@ -1,6 +1,7 @@
 /* eslint-disable */
 /**
- * 控制台 ASCII Logo（在 src/app.tsx 顶层调用一次即可）
+ * 控制台 ASCII Logo（在 src/app.tsx 顶层调用一次即可）。
+ * 将启动信息按终端样式展示。
  */
 export const printANSI = () => {
   const text = `

@@ -4,16 +4,33 @@ import React, { useState } from 'react';
 import './getLunarDate';
 import styles from './index.module.css';
 
-type LunarFn = (date: Date) => { month: string; day: string };
+type LunarFn = (date: Date) => {
+  // 日历月份。
+  month: string;
+  // 月内日期。
+  day: string;
+};
 
 const getLunarDate: LunarFn | undefined =
   typeof window !== 'undefined'
-    ? ((window as unknown as { getLunarDate?: LunarFn }).getLunarDate ??
-      undefined)
+    ? ((
+        window as unknown as {
+          // 按公历日期获取农历信息的方法。
+          getLunarDate?: LunarFn;
+        }
+      ).getLunarDate ?? undefined)
     : undefined;
 
+/**
+ * 格式化日历日期。
+ * 按年月日生成可比较的日期文本。
+ */
 const formatYMD = (date: Dayjs) => date.format('YYYY-MM-DD');
 
+/**
+ * 生成月历单元格。
+ * 根据当月首日和天数排列各周。
+ */
 const buildCalendarTable = (year: number, month: number): number[][] => {
   const firstDay = new Date(year, month - 1, 1).getDay();
   const monthLen = Number(
@@ -23,9 +40,13 @@ const buildCalendarTable = (year: number, month: number): number[][] => {
   );
 
   const list: number[][] = [[]];
+
+  // 为月初之前的星期补空格。
   for (let i = firstDay; i--; ) list[0].push(0);
 
   let row = 0;
+
+  // 依次填入当月各日。
   for (let i = 1; i <= monthLen; i++) {
     const cur = i + firstDay - 1;
     row = Math.floor(cur / 7);
@@ -33,16 +54,25 @@ const buildCalendarTable = (year: number, month: number): number[][] => {
     list[row].push(i);
   }
   const lastRow = list[row];
+
+  // 补齐最后一周剩余的空格。
   for (let i = 7 - lastRow.length; i--; ) lastRow.push(0);
   return list;
 };
 
 interface CalendarBodyProps {
+  // 当前选中项。
   current: string;
+  // 日历展示日期。
   date: string;
+  // 选中时通知调用方。
   onSelect: (next: string) => void;
 }
 
+/**
+ * 展示月历日期。
+ * 按周渲染公历日期和对应农历信息。
+ */
 const CalendarBody: React.FC<CalendarBodyProps> = ({
   current,
   date,
@@ -65,6 +95,8 @@ const CalendarBody: React.FC<CalendarBodyProps> = ({
             const isToday = day === curDay;
             const isWeekend = index === 0 || index === 6;
             let lunar: React.ReactNode = null;
+
+            // 仅为本月有效日期查询农历。
             if (day && getLunarDate) {
               const result = getLunarDate(new Date(year, month - 1, day));
               lunar = (
@@ -83,6 +115,7 @@ const CalendarBody: React.FC<CalendarBodyProps> = ({
                   [styles.weekend]: isWeekend,
                 })}
                 onClick={() => {
+                  // 空白日格不触发选择。
                   if (day)
                     onSelect(formatYMD(dayjs(new Date(year, month - 1, day))));
                 }}
@@ -99,16 +132,31 @@ const CalendarBody: React.FC<CalendarBodyProps> = ({
 };
 
 interface CalendarHeaderProps {
+  // 日历展示日期。
   date: string;
+  // 切换月份的回调。
   onNavChange: (next: string) => void;
 }
 
+/**
+ * 展示月份导航。
+ * 连接当前月份与前后切换入口。
+ */
 const CalendarHeader: React.FC<CalendarHeaderProps> = ({
   date,
   onNavChange,
 }) => {
+  /**
+   * 向前翻日历。
+   * 将上一周期的日期通知导航组件。
+   */
   const handleLeft = () =>
     onNavChange(formatYMD(dayjs(date).subtract(1, 'month')));
+
+  /**
+   * 向后翻日历。
+   * 将下一周期的日期通知导航组件。
+   */
   const handleRight = () => onNavChange(formatYMD(dayjs(date).add(1, 'month')));
   const currentMonth = dayjs(date).format('YYYY年M月');
 
@@ -127,6 +175,10 @@ const CalendarHeader: React.FC<CalendarHeaderProps> = ({
   );
 };
 
+/**
+ * 显示星期表头。
+ * 按日历列顺序排列星期名称。
+ */
 const CalendarHead: React.FC = () => {
   const labels = ['日', '一', '二', '三', '四', '五', '六'];
   return (
@@ -145,7 +197,10 @@ const CalendarHead: React.FC = () => {
   );
 };
 
-/** 农历日历组件，依赖 ./getLunarDate.js（基于 window 全局注入） */
+/**
+ * 农历日历组件，依赖 ./getLunarDate.js（基于 window 全局注入）。
+ * 让月份导航、星期表头与日期选择共用同一日期。
+ */
 const LunarCalendar: React.FC = () => {
   const today = formatYMD(dayjs());
   const [date, setDate] = useState(today);

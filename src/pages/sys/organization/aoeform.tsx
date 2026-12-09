@@ -28,13 +28,21 @@ import { checkOrgUnique, editOrg } from './service';
 export type OperateType = '' | 'create' | 'edit' | 'view';
 
 export interface OrgAOEFormProps {
+  // 检查指定动作权限的方法。
   canAction: (key: string) => boolean;
+  // 业务操作类型编码。
   operateType: OperateType;
+  // 当前操作的记录。
   currentItem: Partial<OrgItem>;
+  // 部门接口返回的数据。
   data: OrgItem[];
+  // 关闭当前窗口的回调。
   onClose: () => void;
+  // 操作成功后的通知。
   onSuccess: () => void;
+  // 是否正在读取详情。
   detailsLoading?: boolean;
+  // 详情读取失败信息。
   detailsError?: string;
 }
 
@@ -49,6 +57,10 @@ const TITLE: Record<Exclude<OperateType, ''>, string> = {
   view: '查看',
 };
 
+/**
+ * 维护组织信息。
+ * 按模式处理上级部门、基本信息和只读内容。
+ */
 const OrgAOEForm: React.FC<OrgAOEFormProps> = ({
   canAction,
   operateType,
@@ -59,7 +71,12 @@ const OrgAOEForm: React.FC<OrgAOEFormProps> = ({
   detailsLoading = false,
   detailsError,
 }) => {
-  const [form] = Form.useForm<OrgItem & { enable?: boolean }>();
+  const [form] = Form.useForm<
+    OrgItem & {
+      // 是否启用。
+      enable?: boolean;
+    }
+  >();
   const dialogStyles = useFormDialogStyles();
   const { message: msg, modal } = App.useApp();
   const [submitting, setSubmitting] = useState(false);
@@ -78,6 +95,11 @@ const OrgAOEForm: React.FC<OrgAOEFormProps> = ({
     detailsLoading,
     detailsError,
   };
+
+  /**
+   * 检查组织保存条件。
+   * 根据当前记录状态与编辑资格判断是否允许提交。
+   */
   const canSave = () => {
     const current = contextRef.current;
     return (
@@ -89,6 +111,11 @@ const OrgAOEForm: React.FC<OrgAOEFormProps> = ({
       canAction(current.operateType === 'create' ? 'create' : 'update')
     );
   };
+
+  /**
+   * 选择字段展示形式。
+   * 查看时显示只读文本，编辑时保留表单输入。
+   */
   const renderValue = (value: React.ReactNode, multiline = false) => (
     <div
       className={`eva-view-value${multiline ? ' eva-view-value-multiline' : ''}`}
@@ -136,6 +163,7 @@ const OrgAOEForm: React.FC<OrgAOEFormProps> = ({
   );
 
   useEffect(() => {
+    // 只给已就绪的组织编辑窗口回填资料。
     if (operateType === '' || isView || detailsLoading || detailsError) return;
     form.resetFields();
     setDirty(false);
@@ -147,10 +175,19 @@ const OrgAOEForm: React.FC<OrgAOEFormProps> = ({
     });
   }, [operateType, currentItem, form, isView, detailsLoading, detailsError]);
 
+  /**
+   * 校验部门编码。
+   * 通过唯一性接口检查是否与其他部门重复。
+   */
   const checkCode = async (_: unknown, value: string) => {
+    // 查看或加载失败时不发起组织编码检查。
     if (isView || detailsLoading || detailsError) return;
+
+    // 无保存资格时不继续查重。
     if (!canSave()) throw new Error('无权限保存或校验部门编码');
     const parentId = form.getFieldValue('parentId');
+
+    // 原组织编码未变时跳过唯一性请求。
     if (
       currentItem?.id &&
       value === currentItem.code &&
@@ -161,24 +198,51 @@ const OrgAOEForm: React.FC<OrgAOEFormProps> = ({
     const res = await checkOrgUnique(value, parentId, currentItem.id).catch(
       (error: unknown) => {
         const failure = error as
-          | { name?: string; message?: string; response?: { status?: number } }
+          | {
+              // 异常类型名称。
+              name?: string;
+              // 服务端反馈文本。
+              message?: string;
+              // 接口原始响应。
+              response?: {
+                // 请求返回的状态码。
+                status?: number;
+              };
+            }
           | undefined;
         const status = failure?.response?.status;
+
+        // 区分无权校验与编码重复。
         if (status === 403) throw new Error('无权限校验部门编码');
+
+        // 会话失效时提示恢复登录。
         if (status === 401) throw new Error('登录已失效，请重新登录后校验');
+
+        // 服务异常时不能判定编码是否重复。
         if (status && status >= 500)
           throw new Error('编码校验服务异常，请稍后重试');
+
+        // 优先保留业务校验返回的具体原因。
         if (failure?.name === 'BizError' && failure.message)
           throw new Error(failure.message);
         throw new Error('编码校验失败，请检查网络或稍后重试');
       },
     );
+
+    // 查重期间失去编辑资格则中止保存。
     if (!canSave()) throw new Error('部门操作权限已变更，请重新确认');
+
+    // 唯一性未通过时阻止表单提交。
     if (!res?.success)
       throw new Error(res?.message ?? '编码校验未通过，请稍后重试');
   };
 
+  /**
+   * 保存部门。
+   * 校验表单并确认当前部门仍可修改后再提交。
+   */
   const handleSaveClick = async () => {
+    // 仅允许有效新增或编辑窗口提交一次。
     if (
       (operateType !== 'create' && operateType !== 'edit') ||
       disabled ||
@@ -190,7 +254,11 @@ const OrgAOEForm: React.FC<OrgAOEFormProps> = ({
     setSubmitting(true);
     try {
       const values = await form.validateFields();
+
+      // 校验通过后复核组织编辑资格。
       if (!leaveGuard.isCurrent() || !canSave()) return;
+
+      // 防止将部门上级选为自身或后代。
       if (!isTreeParentAllowed(data, currentItem.id, values.parentId)) {
         msg.error('不能选择当前部门或其下级作为上级部门');
         return;
@@ -204,7 +272,11 @@ const OrgAOEForm: React.FC<OrgAOEFormProps> = ({
         id: currentItem.id,
         status: values.enable ? '0001' : '0000',
       });
+
+      // 忽略已关闭窗口的保存结果。
       if (!leaveGuard.isCurrent()) return;
+
+      // 组织保存成功后解除离开保护。
       if (res.success) {
         leaveGuard.release();
         msg.success(`${TITLE[operateType as 'create' | 'edit']}成功`);
@@ -214,12 +286,14 @@ const OrgAOEForm: React.FC<OrgAOEFormProps> = ({
         msg.error('保存失败，请稍后重试');
       }
     } catch (error) {
+      // 旧表单失败不得覆盖新窗口状态。
       if (!leaveGuard.isCurrent()) return;
       // 字段错误由表单展示；请求失败时保留输入，避免未处理的 Promise 拒绝。
       if (!(error && typeof error === 'object' && 'errorFields' in error)) {
         msg.error('保存失败，请稍后重试');
       }
     } finally {
+      // 只解除当前部门的保存占用。
       if (leaveGuard.isCurrent()) {
         savingRef.current = false;
         setSubmitting(false);
@@ -323,9 +397,11 @@ const OrgAOEForm: React.FC<OrgAOEFormProps> = ({
           layout="horizontal"
           disabled={disabled}
           onValuesChange={() => {
+            // 表单可用时记录未保存的修改。
             if (!disabled) setDirty(true);
           }}
           onSubmitCapture={(event) => {
+            // 查看组织时屏蔽隐式表单提交。
             if (isView) {
               event.preventDefault();
               event.stopPropagation();

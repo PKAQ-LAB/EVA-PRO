@@ -32,29 +32,55 @@ import { deleteRoles, getRole, lockRoles, queryRoles } from './service';
 
 type AuthOperate = '' | 'Module' | 'User' | 'Config';
 
+/**
+ * 识别受保护角色。
+ * 检查角色的系统标记以限制可执行操作。
+ */
 const isSystemRole = (record: RoleItem) =>
   record.code === '9999' || record.frozen === 9999 || record.status === '9999';
 
+/**
+ * 核对角色操作资格。
+ * 结合角色保护状态与动作权限决定操作是否可用。
+ */
 const canOperateRole = (record: RoleItem) => !isSystemRole(record);
 
+/**
+ * 管理角色列表。
+ * 协调角色查询、基本资料和各类授权入口。
+ */
 const SysRolePage: React.FC = () => {
   const canAction = useMenuAccess('/sys/role');
   const intl = useIntl();
   const view = useRecordView<RoleItem>();
+
+  /**
+   * 查看角色。
+   * 按选中记录展示只读资料。
+   */
   const handleView = (record: RoleItem) => {
+    // 无权读取角色时不开启详情。
     if (!canAction('read')) return;
     setCurrentItem({ id: record.id });
     setModalType('view');
     void view.read(record.id, async () => {
+      // 发起角色详情请求前检查读取权限。
       if (!canAction('read')) throw new Error('无权限');
       const res = await getRole(record.id);
+
+      // 详情返回时拒绝已撤销的授权。
       if (!canAction('read')) throw new Error('权限已变更');
       return res;
     });
   };
   const { message: msg, modal } = App.useApp();
   const actionRef = useRef<ActionType | undefined>(undefined);
-  const [searchForm] = Form.useForm<{ name?: string; code?: string }>();
+  const [searchForm] = Form.useForm<{
+    // 角色名称。
+    name?: string;
+    // 角色编码。
+    code?: string;
+  }>();
 
   const [modalType, setModalType] = useState<ModalType>('');
   const [authOperate, setAuthOperate] = useState<AuthOperate>('');
@@ -63,38 +89,69 @@ const SysRolePage: React.FC = () => {
   const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
   const [query, setQuery] = useState<Record<string, unknown>>({});
 
+  /**
+   * 刷新角色列表。
+   * 在操作结束后重新读取角色数据。
+   */
   const refresh = () => actionRef.current?.reload();
 
+  /**
+   * 新增角色。
+   * 打开空白角色表单以配置基本信息和数据范围。
+   */
   const handleAdd = () => {
+    // 无新增权限时不打开角色表单。
     if (!canAction('create')) return;
     view.close();
     setCurrentItem({});
     setModalType('create');
   };
 
+  /**
+   * 编辑角色。
+   * 使用所选记录回填编辑窗口。
+   */
   const handleEdit = (record: RoleItem) => {
+    // 无更新权限时不进入编辑模式。
     if (!canAction('update')) return;
     setCurrentItem({ id: record.id });
     setModalType('edit');
     void view.read(record.id, async () => {
+      // 获取编辑资料前核对角色权限。
       if (!canAction('update')) throw new Error('无权限');
       const res = await getRole(record.id);
+
+      // 回填角色表单前复核更新资格。
       if (!canAction('update')) throw new Error('权限已变更');
       return res;
     });
   };
 
+  /**
+   * 删除角色。
+   * 根据选中的记录标识处理删除。
+   */
   const handleDelete = async (record: RoleItem) => {
+    // 无删除权限时不发送请求。
     if (!canAction('delete')) return;
     const res = await deleteRoles([record.id]);
+
+    // 成功后提示角色已删除并刷新。
     if (res.success) {
       msg.success(sysText(intl, 'pages.sys.message.deleteSuccess', '删除成功'));
       refresh();
     }
   };
 
+  /**
+   * 确认删除角色。
+   * 在用户确认后再移除选中的角色。
+   */
   const confirmDelete = (record: RoleItem) => {
+    // 无删除权限时不显示删除确认。
     if (!canAction('delete')) return;
+
+    // 保护不可操作的角色免受删除。
     if (!canOperateRole(record)) return;
     modal.confirm({
       title: sysText(intl, 'pages.sys.action.deleteConfirm', '确定要删除吗？'),
@@ -106,6 +163,10 @@ const SysRolePage: React.FC = () => {
     });
   };
 
+  /**
+   * 确认批量删除。
+   * 在用户确认前保留当前选中集合。
+   */
   const confirmBatchDelete = () => {
     modal.confirm({
       title: sysText(
@@ -121,10 +182,19 @@ const SysRolePage: React.FC = () => {
     });
   };
 
+  /**
+   * 删除多条记录。
+   * 对勾选的记录执行批量删除。
+   */
   const handleBatchDelete = async () => {
+    // 批量删除前再次核对资源权限。
     if (!canAction('delete')) return;
+
+    // 未选择角色时跳过删除。
     if (selectedRowKeys.length === 0) return;
     const res = await deleteRoles(selectedRowKeys);
+
+    // 删除成功后清除选项并刷新角色列表。
     if (res.success) {
       msg.success(sysText(intl, 'pages.sys.message.deleteSuccess', '删除成功'));
       setSelectedRowKeys([]);
@@ -132,28 +202,51 @@ const SysRolePage: React.FC = () => {
     }
   };
 
+  /**
+   * 切换锁定状态。
+   * 按记录当前状态选择锁定或解锁。
+   */
   const handleLockSwitch = async (frozen: 0 | 1) => {
+    // 未获冻结权限时不改变角色状态。
     if (!canAction('freeze')) return;
+
+    // 没有选中角色时不发送状态更新。
     if (selectedRowKeys.length === 0) return;
     const res = await lockRoles(selectedRowKeys, frozen);
+
+    // 成功后重新获取角色锁定状态。
     if (res.success) {
       setSelectedRowKeys([]);
       refresh();
     }
   };
 
+  /**
+   * 查询当前列表。
+   * 根据表单条件刷新匹配记录。
+   */
   const handleSearch = async () => {
+    // 仅允许有列表权限的用户查询角色。
     if (!canAction('list')) return;
     const values = await searchForm.validateFields();
     setQuery({ ...values });
   };
 
+  /**
+   * 重置查询条件。
+   * 清空表单筛选后重新加载列表。
+   */
   const handleReset = () => {
     searchForm.resetFields();
     setQuery({});
   };
 
+  /**
+   * 分派角色操作。
+   * 按动作类型将目标角色交给对应窗口处理。
+   */
   const handleAction = (record: RoleItem, op: AuthOperate) => {
+    // 禁止对受保护角色操作，并校验对应的授权资格。
     if (
       !canOperateRole(record) ||
       (op !== 'Config' &&
@@ -270,6 +363,7 @@ const SysRolePage: React.FC = () => {
                   !canOperateRole(record) || !canAction('update'),
               })}
               onClick={() => {
+                // 同时满足可操作状态和编辑权限才能修改。
                 if (canOperateRole(record) && canAction('update'))
                   handleEdit(record);
               }}
@@ -439,10 +533,13 @@ const SysRolePage: React.FC = () => {
           }
           onRow={(record) => viewRow(() => handleView(record))}
           request={async (params) => {
+            // 未获列表权限时不请求角色。
             if (!canAction('list'))
               return { data: [], total: 0, success: false };
             const res = await queryRoles({ ...query, ...params });
             const list = res?.data?.list ?? [];
+
+            // 授权失效后不回填角色列表。
             if (!canAction('list'))
               return { data: [], total: 0, success: false };
             return {

@@ -18,10 +18,20 @@ import { type OnlineUserItem, queryOnlineUsers } from './service';
 
 const fmt = formatLogTime;
 
+/**
+ * 查看在线用户。
+ * 展示会话设备、客户端版本和有效时间。
+ */
 const OnlinePage: React.FC = () => {
   const canAction = useMenuAccess('/log/online');
   const view = useRecordView<OnlineUserItem>();
+
+  /**
+   * 查看会话信息。
+   * 展示选中在线记录的设备和会话属性。
+   */
   const showMetadata = (record: OnlineUserItem) => {
+    // 未获详情权限时不展示会话属性。
     if (!canAction('read')) return;
     view.show({
       sessionId: record.sessionId,
@@ -109,8 +119,11 @@ const OnlinePage: React.FC = () => {
         rowKey="sessionId"
         rowSelection={{}}
         request={async (params) => {
+          // 没有在线用户列表权限时跳过请求。
           if (!canAction('list')) return { data: [], total: 0, success: false };
           const res = await queryOnlineUsers(params);
+
+          // 防止权限撤销后继续展示在线用户。
           if (!canAction('list')) return { data: [], total: 0, success: false };
           return {
             data: res?.data ?? [],

@@ -11,6 +11,10 @@ const { ANT_DESIGN_PRO_ONLY_DO_NOT_USE_IN_YOUR_PRODUCTION } = process.env;
  */
 let access = ANT_DESIGN_PRO_ONLY_DO_NOT_USE_IN_YOUR_PRODUCTION === 'site' ? 'admin' : '';
 
+/**
+ * 获取演示页当前角色。
+ * 供开发数据接口决定返回哪组模拟权限。
+ */
 const getAccess = () => {
   return access;
 };
@@ -18,10 +22,22 @@ const getAccess = () => {
 const sessions = new Map<string, string>();
 const cookieName = 'eva_dev_session';
 const cookieOptions = { httpOnly: true, sameSite: 'lax' as const, path: '/api' };
+
+/**
+ * 获取请求携带的开发凭据。
+ * 从 Cookie 中提取本地模拟服务需要的标识。
+ */
 const sessionKey = (req: Request) => req.headers.cookie?.split(';').map((v) => v.trim())
   .find((v) => v.startsWith(cookieName + '='))?.slice(cookieName.length + 1) || '';
+
+/**
+ * 识别开发环境的登录用户。
+ * 缺少可用凭据时按当前分支的认证契约返回拒绝结果。
+ */
 function identity(req: Request, res: Response) {
   const account = sessions.get(sessionKey(req));
+
+  // 检查开发凭据是否仍能识别当前账号。
   if (!account) res.status(401).send({ success: false, code: '0x000-00005' });
   return account;
 }
@@ -30,6 +46,7 @@ function identity(req: Request, res: Response) {
 export default {
   // 支持值为 Object 和 Array
   'GET /api/currentUser': (_req: Request, res: Response) => {
+    // 演示用户缺少访问资格时返回未授权。
     if (!getAccess()) {
       res.status(401).send({
         data: {
@@ -78,16 +95,22 @@ export default {
     await waitTime(500);
     const ADMIN_MD5 = '0192023a7bbd73250516f069df18b500';
     const USER_MD5 = '0a791842f52a0d33b25c4b62fcefa125';
+
+    // 为管理员示例启用管理权限。
     if (password === ADMIN_MD5 && username === 'admin') {
       res.send({ status: 'ok', type, currentAuthority: 'admin' });
       access = 'admin';
       return;
     }
+
+    // 为普通用户示例启用基础权限。
     if (password === USER_MD5 && username === 'user') {
       res.send({ status: 'ok', type, currentAuthority: 'user' });
       access = 'user';
       return;
     }
+
+    // 兼容演示页的手机登录流程。
     if (type === 'mobile') {
       res.send({ status: 'ok', type, currentAuthority: 'admin' });
       access = 'admin';
@@ -96,11 +119,18 @@ export default {
     res.send({ status: 'error', type, currentAuthority: 'guest' });
     access = 'guest';
   },
+
+  /**
+   * 模拟网页登录。
+   * 校验演示账号后签发浏览器凭据，不通过响应正文传递凭据。
+   */
   'POST /api/auth/login': async (req: Request, res: Response) => {
     const { account, password } = req.body;
     await waitTime(500);
     const ADMIN_MD5 = '0192023a7bbd73250516f069df18b500';
     const USER_MD5 = '0a791842f52a0d33b25c4b62fcefa125';
+
+    // 只向匹配的测试账号颁发模拟凭据。
     if ((account === 'admin' && password === ADMIN_MD5) || (account === 'user' && password === USER_MD5)) {
       const key = randomUUID();
       sessions.delete(sessionKey(req));
@@ -110,24 +140,48 @@ export default {
     }
     res.status(401).send({ success: false, message: '账号或密码错误' });
   },
+
+  /**
+   * 模拟启动时恢复登录。
+   * 仅在 Cookie 仍可识别用户时返回身份资料。
+   */
   'GET /api/auth/session': (req: Request, res: Response) => {
     const account = identity(req, res);
+
+    // 通过身份校验后返回启动资料。
     if (account) res.send({ success: true, data: { user_info: { account, access: account } } });
   },
+
+  /**
+   * 模拟活动会话轮换。
+   * 确认旧凭据有效后换发新的浏览器 Cookie。
+   */
   'POST /api/auth/rotate': (req: Request, res: Response) => {
     const account = identity(req, res);
+
+    // 失效会话不能参与轮换。
     if (!account) return;
     const key = randomUUID();
     sessions.delete(sessionKey(req));
     sessions.set(key, account);
     res.cookie(cookieName, key, cookieOptions).send({ success: true });
   },
+
+  /**
+   * 模拟用户退出。
+   * 删除当前浏览器对应的模拟凭据并通知浏览器清理 Cookie。
+   */
   'POST /api/auth/logout': (req: Request, res: Response) => {
     sessions.delete(sessionKey(req));
     res.clearCookie(cookieName, cookieOptions).send({ success: true });
   },
   // 远程菜单：暴露 sys / log / dev 三大块
+  /**
+   * 模拟菜单加载。
+   * 通过身份校验后返回演示账号能够打开的业务页面。
+   */
   'GET /api/auth/fetchMenus': (req: Request, res: Response) => {
+    // 登录前不返回业务菜单。
     if (!identity(req, res)) return;
     res.send({
       success: true,
@@ -167,7 +221,12 @@ export default {
     });
   },
   // 字典数据：sys/dictionary、sys/role 的 DictSelector 会消费
+  /**
+   * 模拟字典初始化。
+   * 身份有效时返回界面需要的字典映射。
+   */
   'GET /api/auth/fetchDicts': (req: Request, res: Response) => {
+    // 登录前不返回字典快照。
     if (!identity(req, res)) return;
     res.send({
       success: true,

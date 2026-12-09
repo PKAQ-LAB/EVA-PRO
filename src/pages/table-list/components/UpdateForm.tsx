@@ -13,11 +13,18 @@ import React, { cloneElement, useCallback, useState } from 'react';
 import { updateRule } from '@/services/ant-design-pro/api';
 
 type UpdateFormProps = {
+  // 触发窗口的元素。
   trigger?: React.ReactElement<any>;
+  // 确认操作的回调。
   onOk?: () => void;
+  // 表单字段集合。
   values: Partial<API.RuleListItem>;
 };
 
+/**
+ * 展示更新示例表单。
+ * 根据当前记录回填编辑步骤。
+ */
 const UpdateForm: React.FC<UpdateFormProps> = (props) => {
   const { onOk, values, trigger } = props;
 
@@ -40,14 +47,26 @@ const UpdateForm: React.FC<UpdateFormProps> = (props) => {
     },
   });
 
+  /**
+   * 取消更新。
+   * 关闭当前窗口并结束本轮编辑。
+   */
   const onCancel = useCallback(() => {
     setOpen(false);
   }, []);
 
+  /**
+   * 打开更新窗口。
+   * 设置弹窗可见状态以展示编辑步骤。
+   */
   const onOpen = useCallback(() => {
     setOpen(true);
   }, []);
 
+  /**
+   * 完成更新表单。
+   * 将本轮填写的字段交给提交处理。
+   */
   const onFinish = useCallback(
     async (values?: any) => {
       await run({ data: values });

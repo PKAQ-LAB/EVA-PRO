@@ -4,6 +4,10 @@ import { useIntl } from '@umijs/max';
 import { Alert, Card, Typography } from 'antd';
 import React from 'react';
 
+/**
+ * 展示管理入口。
+ * 将管理员页面内容放入统一容器。
+ */
 const Admin: React.FC = () => {
   const intl = useIntl();
   return (

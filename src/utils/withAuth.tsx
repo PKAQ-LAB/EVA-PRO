@@ -38,9 +38,18 @@ export function withAuth<P extends object>(
   options: WithAuthOptions = {},
 ): React.FC<P> {
   const { redirectTo = '/user/login' } = options;
+
+  /**
+   * 保护需要登录才能访问的页面。
+   * 等待身份校验完成，未登录时记录返回地址再跳转。
+   */
   const Wrapped: React.FC<P> = (props) => {
     const { isLogin, isReady } = useAuth();
+
+    // 身份加载完成前不展示目标组件。
     if (!isReady) return null;
+
+    // 未登录时保留原地址以便登录后返回。
     if (!isLogin) {
       const { pathname, search, hash } = window.location;
       const redirect = encodeURIComponent(`${pathname}${search}${hash}`);

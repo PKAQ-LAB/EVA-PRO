@@ -29,24 +29,40 @@ import useLeaveGuard from './useLeaveGuard';
 export type OperateType = '' | 'create' | 'edit' | 'view';
 
 export interface AOEFormProps {
+  // 业务操作类型编码。
   operateType: OperateType;
+  // 当前操作的记录。
   currentItem: AccountItem | null;
+  // 候选组织树。
   orgs: OrgNode[];
+  // 候选角色集合。
   roles: RoleItem[];
+  // 是否正在读取组织。
   orgsLoading?: boolean;
+  // 组织加载失败信息。
   orgsError?: boolean;
+  // 重试加载组织的回调。
   onRetryOrgs?: () => void;
+  // 是否正在读取详情。
   detailsLoading?: boolean;
+  // 详情读取失败信息。
   detailsError?: string;
+  // 重试读取详情的回调。
   onRetryDetails?: () => void;
+  // 是否正在加载角色。
   rolesLoading?: boolean;
+  // 角色加载失败信息。
   rolesError?: boolean;
+  // 重新读取角色的回调。
   onRetryRoles?: () => void;
+  // 关闭当前窗口的回调。
   onClose: () => void;
+  // 操作成功后的通知。
   onSuccess: () => void;
 }
 
 type AccountFormValues = Omit<AccountItem, 'locked' | 'frozen'> & {
+  // 再次输入的密码。
   repassword?: string;
 };
 
@@ -61,14 +77,27 @@ const formItemLayout = {
   wrapperCol: { flex: 'auto' },
 };
 
+/**
+ * 查找所属部门名称。
+ * 递归匹配部门标识，返回树节点的显示标题。
+ */
 function orgTitle(nodes: OrgNode[], id: string): string | undefined {
+  // 逐层查找用户所属部门。
   for (const node of nodes) {
+    // 标识匹配时采用部门标题。
     if (String(node.id) === id) return node.title;
     const title = orgTitle(node.children ?? [], id);
+
+    // 下级已命中时结束查找。
     if (title) return title;
   }
   return undefined;
 }
+
+/**
+ * 展示用户审计值。
+ * 将缺失的创建或修改信息替换为占位符。
+ */
 const auditText = (value: unknown) =>
   typeof value === 'string' && value.trim() ? value : '—';
 
@@ -141,6 +170,10 @@ const useStyles = createStyles(({ token, css }) => ({
   `,
 }));
 
+/**
+ * 维护用户资料。
+ * 左侧展示基本信息，右侧按操作模式展示已授或可选角色。
+ */
 const AOEForm: React.FC<AOEFormProps> = ({
   operateType,
   currentItem,
@@ -180,6 +213,11 @@ const AOEForm: React.FC<AOEFormProps> = ({
   const [form] = Form.useForm<AccountFormValues>();
   const { styles } = useStyles();
   const viewReady = !detailsLoading && !detailsError && currentItem != null;
+
+  /**
+   * 显示用户字段。
+   * 对缺失的只读内容提供统一占位符。
+   */
   const textValue = (value: unknown, multiline = false) => (
     <div
       className={`eva-view-value${multiline ? ' eva-view-value-multiline' : ''}`}
@@ -227,6 +265,7 @@ const AOEForm: React.FC<AOEFormProps> = ({
 
   // 同步 currentItem 到表单初始值
   useEffect(() => {
+    // 表单关闭时不初始化字段。
     if (operateType === '') return;
     form.resetFields();
     form.setFieldsValue({
@@ -257,37 +296,70 @@ const AOEForm: React.FC<AOEFormProps> = ({
   }, [operateType, currentItem, form]);
 
   // 校验账号唯一性 (服务端)
+  /**
+   * 检查账号是否重复。
+   * 校验当前输入，编辑时区分正在修改的用户。
+   */
   const checkAccount = async (_: unknown, value: string) => {
+    // 查看和账号未变更时无需查重。
     if (isView || (currentItem?.id && value === currentItem.account)) return;
     const res = await checkAccountUnique(value, currentItem?.id);
+
+    // 查重未通过时阻止提交。
     if (!res.success) {
       throw new Error(res.message ?? '账号已存在');
     }
   };
 
+  /**
+   * 同步头像上传进度。
+   * 只让当前可编辑窗口接收文件状态变化。
+   */
   const handleFileUpload = (info: {
+    // 当前上传文件。
     file: UploadFile;
+    // 上传文件集合。
     fileList: UploadFile[];
   }) => {
+    // 只为当前可编辑用户更新头像。
     if (fieldDisabled || !leaveGuard.isCurrent()) return;
     uploadingRef.current = info.fileList.some(
       (file) => file.status === 'uploading',
     );
     setDirty(true);
     const status = info.file.status;
+
+    // 上传完成后读取服务端文件信息。
     if (status === 'done') {
       const data = (
         info.file.response as
-          | { success?: boolean; data?: { pname?: string } }
+          | {
+              // 请求是否成功。
+              success?: boolean;
+              // 头像上传结果。
+              data?: {
+                // 头像文件保存名称。
+                pname?: string;
+              };
+            }
           | undefined
       )?.data;
+
+      // 用服务端文件名回填头像。
       if (data?.pname) setPname(data.pname);
     }
     setAvatar(info.fileList);
   };
 
+  /**
+   * 保存用户。
+   * 核对密码输入和用户写入资格，再提交当前窗口的资料。
+   */
   const handleSaveClick = async () => {
+    // 分别核对新增和编辑权限。
     if (!canAction(operateType === 'create' ? 'create' : 'update')) return;
+
+    // 禁止只读、失效或重复提交。
     if (
       (operateType !== 'create' && operateType !== 'edit') ||
       detailsLoading ||
@@ -305,6 +377,8 @@ const AOEForm: React.FC<AOEFormProps> = ({
     setSubmitting(true);
     try {
       const values = await form.validateFields();
+
+      // 表单校验结束后复核窗口与写权限。
       if (
         !leaveGuard.isCurrent() ||
         !canAction(operateType === 'create' ? 'create' : 'update')
@@ -312,11 +386,14 @@ const AOEForm: React.FC<AOEFormProps> = ({
         return;
       // 密码 MD5 加密
       if (values.password) {
+        // 两次密码不同则停止保存。
         if (values.password !== values.repassword) {
           msg.error('两次输入的密码不一致');
           return;
         }
         values.password = MD5.hash(values.password).toString();
+
+        // 处理确认密码字段后再提交。
         if (values.repassword) {
           values.repassword = MD5.hash(values.repassword).toString();
         }
@@ -338,11 +415,15 @@ const AOEForm: React.FC<AOEFormProps> = ({
           currentItem?.locked ?? (currentItem?.frozen === 1 ? '0001' : '0000'),
       };
       const res = await editAccount(payload);
+
+      // 保存返回时再次核对用户窗口与权限。
       if (
         !leaveGuard.isCurrent() ||
         !canAction(operateType === 'create' ? 'create' : 'update')
       )
         return;
+
+      // 用户保存成功后解除离开保护。
       if (res.success) {
         leaveGuard.release();
         msg.success(`${TITLE[operateType as 'create' | 'edit']}成功`);
@@ -352,6 +433,7 @@ const AOEForm: React.FC<AOEFormProps> = ({
         msg.error(res.message ?? '保存失败，请重试');
       }
     } catch (error) {
+      // 忽略过期保存请求的异常。
       if (
         !leaveGuard.isCurrent() ||
         !canAction(operateType === 'create' ? 'create' : 'update')
@@ -362,6 +444,7 @@ const AOEForm: React.FC<AOEFormProps> = ({
         msg.error('保存失败，请重试');
       }
     } finally {
+      // 只清理当前记录的提交状态。
       if (leaveGuard.isCurrent()) {
         savingRef.current = false;
         setSubmitting(false);
@@ -422,6 +505,7 @@ const AOEForm: React.FC<AOEFormProps> = ({
         layout="horizontal"
         disabled={fieldDisabled}
         onValuesChange={() => {
+          // 只读模式不产生待保存更改。
           if (!isView) setDirty(true);
         }}
         {...formItemLayout}
@@ -477,6 +561,7 @@ const AOEForm: React.FC<AOEFormProps> = ({
                           data,
                           signal: controller.signal,
                           onUploadProgress: (event: ProgressEvent) => {
+                            // 已知总大小时再换算上传进度。
                             if (event.total)
                               onProgress?.({
                                 percent: (event.loaded * 100) / event.total,
@@ -653,6 +738,7 @@ const AOEForm: React.FC<AOEFormProps> = ({
                   label="所属部门"
                   name={isView ? undefined : 'deptId'}
                   getValueFromEvent={(selected?: {
+                    // 当前取值。
                     value?: string | number;
                   }) =>
                     selected?.value == null ? undefined : String(selected.value)

@@ -15,11 +15,17 @@ import {
 
 const emptyRecords: LocalRecord[] = [];
 
+/**
+ * 管理本地示例记录。
+ * 协调本地查询缓存、表格选择和编辑窗口。
+ */
 export default function LocalRecordsPage() {
   const client = useQueryClient();
   const { message, modal } = App.useApp();
   const [dialog, setDialog] = useState<{
+    // 窗口操作模式。
     mode: RecordMode;
+    // 当前业务记录。
     record: LocalRecord | null;
   }>();
   const query = useQuery({
@@ -29,8 +35,15 @@ export default function LocalRecordsPage() {
     networkMode: 'always',
   });
   const save = useMutation({
-    mutationFn: ({ values, id }: { values: LocalRecordValues; id?: string }) =>
-      saveRecord(values, id),
+    mutationFn: ({
+      values,
+      id,
+    }: {
+      // 表单字段集合。
+      values: LocalRecordValues;
+      // 本地记录标识。
+      id?: string;
+    }) => saveRecord(values, id),
     networkMode: 'always',
     onSuccess: (records) => client.setQueryData(recordsQueryKey, records),
   });
@@ -40,13 +53,23 @@ export default function LocalRecordsPage() {
     onSuccess: (records) => client.setQueryData(recordsQueryKey, records),
   });
   useEffect(() => {
+    /**
+     * 刷新本地示例数据。
+     * 使已缓存的列表重新读取浏览器存储。
+     */
     const refresh = (event: StorageEvent) => {
+      // 其他标签页更新或清空存储后刷新列表。
       if (event.key === storageKey || event.key === null)
         void client.invalidateQueries({ queryKey: recordsQueryKey });
     };
     window.addEventListener('storage', refresh);
     return () => window.removeEventListener('storage', refresh);
   }, [client]);
+
+  /**
+   * 确认删除所选记录。
+   * 用户确认后才执行删除操作。
+   */
   const confirmDelete = (record: LocalRecord) =>
     modal.confirm({
       title: '删除这条记录？',
@@ -111,6 +134,7 @@ export default function LocalRecordsPage() {
           mode={dialog.mode}
           record={dialog.record}
           onSave={async (values) => {
+            // 只读详情不执行写入。
             if (dialog.mode === 'view') return;
             await save.mutateAsync({ values, id: dialog.record?.id });
           }}

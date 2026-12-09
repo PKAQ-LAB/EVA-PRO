@@ -10,12 +10,20 @@ import { validateValues } from './rules';
 export type RecordMode = 'create' | 'edit' | 'view';
 
 interface Props {
+  // 窗口操作模式。
   mode: RecordMode;
+  // 当前业务记录。
   record: LocalRecord | null;
+  // 保存当前记录的回调。
   onSave: (values: LocalRecordValues) => Promise<unknown>;
+  // 关闭当前窗口的回调。
   onClose: () => void;
 }
 
+/**
+ * 管理本地记录表单。
+ * 按新增、编辑和查看模式控制输入及保存。
+ */
 export default function AOEForm({ mode, record, onSave, onClose }: Props) {
   const { message, modal } = App.useApp();
   const styles = useFormDialogStyles();
@@ -24,6 +32,11 @@ export default function AOEForm({ mode, record, onSave, onClose }: Props) {
   const currentMode = useRef(mode);
   currentMode.current = mode;
   const active = useRef(true);
+
+  /**
+   * 判断当前记录能否修改。
+   * 结合当前模式与操作状态限制写入。
+   */
   const canWrite = () => active.current && currentMode.current !== 'view';
   const saving = useRef(false);
   const unblock = useRef<(() => void) | null>(null);
@@ -42,17 +55,21 @@ export default function AOEForm({ mode, record, onSave, onClose }: Props) {
       },
     },
     onSubmit: async ({ value }) => {
+      // 避免只读表单写入或重复保存。
       if (!canWrite() || saving.current) return;
       saving.current = true;
       setError('');
       try {
         await onSave(value);
+
+        // 提交前复核编辑状态。
         if (!canWrite()) return;
         unblock.current?.();
         unblock.current = null;
         message.success('保存成功');
         onClose();
       } catch (failure) {
+        // 异步返回后再次确认表单是否可写。
         if (!canWrite()) return;
         setError(
           failure instanceof Error ? failure.message : '保存失败，请重试',
@@ -67,19 +84,30 @@ export default function AOEForm({ mode, record, onSave, onClose }: Props) {
   const latest = useRef({ dirty, onClose });
   latest.current = { dirty, onClose };
 
+  /**
+   * 确认离开表单。
+   * 存在未保存修改时先处理离开确认。
+   */
   const attemptLeave = (leave: () => void) => {
+    // 查看模式不需要离开确认。
     if (currentMode.current === 'view') {
       leave();
       return;
     }
+
+    // 保存中暂不允许退出。
     if (saving.current) {
       message.info('加载中...');
       return;
     }
+
+    // 没有修改时直接离开。
     if (!latest.current.dirty) {
       leave();
       return;
     }
+
+    // 复用当前离开确认，避免重复弹窗。
     if (confirmation.current) return;
     confirmation.current = modal.confirm({
       title: '放弃未保存的修改？',
@@ -90,6 +118,8 @@ export default function AOEForm({ mode, record, onSave, onClose }: Props) {
       },
       onOk: () => {
         confirmation.current = null;
+
+        // 确认期间若已开始保存则继续等待。
         if (saving.current) {
           message.info('加载中...');
           return;
@@ -103,7 +133,13 @@ export default function AOEForm({ mode, record, onSave, onClose }: Props) {
   const leave = useRef(attemptLeave);
   leave.current = attemptLeave;
   useEffect(() => {
+    // 只为存在未保存内容或处理中操作的表单注册保护。
     if (isView || (!dirty && !busy)) return;
+
+    /**
+     * 拦截页面离开。
+     * 让浏览器提示用户保护未保存的修改。
+     */
     const beforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = '';
@@ -115,6 +151,8 @@ export default function AOEForm({ mode, record, onSave, onClose }: Props) {
     window.addEventListener('beforeunload', beforeUnload);
     return () => {
       detach();
+
+      // 只解除属于本轮编辑的导航拦截。
       if (unblock.current === detach) unblock.current = null;
       window.removeEventListener('beforeunload', beforeUnload);
     };
@@ -198,6 +236,8 @@ export default function AOEForm({ mode, record, onSave, onClose }: Props) {
           id="local-record-form"
           onSubmit={(event) => {
             event.preventDefault();
+
+            // 只读窗口无需拦截浏览器关闭。
             if (currentMode.current === 'view') return;
             void form.handleSubmit();
           }}
@@ -232,6 +272,7 @@ export default function AOEForm({ mode, record, onSave, onClose }: Props) {
                   disabled={isView || busy}
                   onBlur={field.handleBlur}
                   onChange={(event) => {
+                    // 查看时不接受名称修改。
                     if (currentMode.current !== 'view')
                       field.handleChange(event.target.value);
                   }}
@@ -269,6 +310,7 @@ export default function AOEForm({ mode, record, onSave, onClose }: Props) {
                   disabled={isView || busy}
                   onBlur={field.handleBlur}
                   onChange={(event) => {
+                    // 查看时不接受编码修改。
                     if (currentMode.current !== 'view')
                       field.handleChange(event.target.value);
                   }}
@@ -284,6 +326,7 @@ export default function AOEForm({ mode, record, onSave, onClose }: Props) {
                   value={field.state.value}
                   disabled={isView || busy}
                   onChange={(value) => {
+                    // 查看时不接受状态切换。
                     if (currentMode.current !== 'view')
                       field.handleChange(value);
                   }}
@@ -325,6 +368,7 @@ export default function AOEForm({ mode, record, onSave, onClose }: Props) {
                   disabled={isView || busy}
                   onBlur={field.handleBlur}
                   onChange={(event) => {
+                    // 查看时不接受备注修改。
                     if (currentMode.current !== 'view')
                       field.handleChange(event.target.value);
                   }}

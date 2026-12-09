@@ -17,6 +17,10 @@ import { removeRule, rule } from '@/services/ant-design-pro/api';
 import CreateForm from './components/CreateForm';
 import UpdateForm from './components/UpdateForm';
 
+/**
+ * 展示查询表格示例。
+ * 协调表格查询、行选择和编辑操作。
+ */
 const TableList: React.FC = () => {
   const actionRef = useRef<ActionType | null>(null);
   const queryClient = useQueryClient();
@@ -160,6 +164,7 @@ const TableList: React.FC = () => {
           defaultRender,
           ...rest
         }: {
+          // 默认渲染方法。
           defaultRender: (
             item: ProColumns<API.RuleListItem>,
           ) => React.ReactNode;
@@ -167,9 +172,13 @@ const TableList: React.FC = () => {
         form: FormInstance,
       ) => {
         const status = form.getFieldValue('status');
+
+        // 根据示例状态隐藏不适用的输入项。
         if (`${status}` === '0') {
           return false;
         }
+
+        // 指定状态下展示额外输入框。
         if (`${status}` === '3') {
           return (
             <Input
@@ -218,6 +227,8 @@ const TableList: React.FC = () => {
   ];
 
   /**
+   * 移除所选记录。
+   * 根据行选择结果提交删除请求。
    *  Delete node
    * @zh-CN 删除节点
    *
@@ -225,6 +236,7 @@ const TableList: React.FC = () => {
    */
   const handleRemove = useCallback(
     async (selectedRows: API.RuleListItem[]) => {
+      // 未勾选记录时提示先选择目标。
       if (!selectedRows?.length) {
         messageApi.warning('请选择删除项');
 

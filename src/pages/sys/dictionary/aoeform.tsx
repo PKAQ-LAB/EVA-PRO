@@ -15,14 +15,23 @@ import { editDict } from './service';
 export type OperateType = '' | 'create' | 'edit' | 'view';
 
 export interface DictAOEFormProps {
+  // 检查当前写入资格的方法。
   canWrite?: () => boolean;
+  // 是否显示写入操作。
   writeVisible?: boolean;
+  // 业务操作类型编码。
   operateType: OperateType;
+  // 切换表单操作模式的方法。
   setOperateType: (v: OperateType) => void;
+  // 当前操作的记录。
   currentItem: Partial<DictItem>;
+  // 操作成功后的通知。
   onSuccess: () => Promise<void> | void;
+  // 是否正在加载。
   loading?: boolean;
+  // 未保存状态变化通知。
   onDirtyChange?: (dirty: boolean) => void;
+  // 处理状态变化通知。
   onBusyChange?: (busy: boolean) => void;
 }
 
@@ -37,6 +46,10 @@ const formItemLayout = {
   wrapperCol: { flex: 'auto' },
 };
 
+/**
+ * 编辑字典信息。
+ * 根据当前分类和只读状态管理字典主项及明细。
+ */
 const DictAOEForm: React.FC<DictAOEFormProps> = ({
   operateType,
   setOperateType,
@@ -53,13 +66,20 @@ const DictAOEForm: React.FC<DictAOEFormProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const saving = useRef(false);
   const [savedValues, setSavedValues] = useState<{
+    // 当前条目。
     item: Partial<DictItem>;
+    // 表单字段集合。
     values: Partial<DictItem>;
   }>();
   const displayed =
     savedValues?.item === currentItem ? savedValues.values : currentItem;
   const permissionRef = useRef(canMaintain);
   permissionRef.current = canMaintain;
+
+  /**
+   * 呈现只读字典值。
+   * 统一空值和有效文本的显示方式。
+   */
   const readonlyValue = (value: unknown, multiline = false) => (
     <div
       className={`eva-view-value${multiline ? ' eva-view-value-multiline' : ''}`}
@@ -89,6 +109,8 @@ const DictAOEForm: React.FC<DictAOEFormProps> = ({
     setSavedValues(undefined);
     setLines(currentItem?.lines ?? []);
     form.resetFields();
+
+    // 选中字典后回填主项表单。
     if (currentItem) form.setFieldsValue(currentItem as DictItem);
     onDirtyChange?.(false);
   }, [currentItem, form, onDirtyChange]);
@@ -103,6 +125,11 @@ const DictAOEForm: React.FC<DictAOEFormProps> = ({
   const session = useMemo(() => ({ active: false }), [currentItem, isReadOnly]);
   const sessionRef = useRef(session);
   sessionRef.current = session;
+
+  /**
+   * 核对当前编辑上下文。
+   * 防止已切换记录的请求继续更新界面。
+   */
   const isCurrent = useCallback(
     () =>
       session.active &&
@@ -119,13 +146,20 @@ const DictAOEForm: React.FC<DictAOEFormProps> = ({
     };
   }, [session]);
 
+  /**
+   * 保存字典。
+   * 校验表单并确认当前字典仍可修改后再提交。
+   */
   const handleSaveClick = async () => {
+    // 忽略过期窗口和重复保存。
     if (!isCurrent() || saving.current) return;
     saving.current = true;
     onBusyChange?.(true);
     setSubmitting(true);
     try {
       const values = await form.validateFields().catch(() => undefined);
+
+      // 表单校验通过且仍为当前字典才能提交。
       if (!values || !isCurrent()) return;
       const res = await editDict({
         ...values,
@@ -133,20 +167,27 @@ const DictAOEForm: React.FC<DictAOEFormProps> = ({
         category: currentItem.id ? currentItem.category : undefined,
         lines,
       });
+
+      // 成功后记录最新已保存值。
       if (isCurrent() && res.success) {
         setSavedValues({ item: currentItem, values });
         msg.success('保存成功');
         onDirtyChange?.(false);
         setOperateType('view');
         await onSuccess();
-      } else if (isCurrent()) {
+      }
+      // 只向当前字典展示保存失败反馈。
+      else if (isCurrent()) {
         msg.error('保存失败，请重试');
       }
     } catch {
+      // 忽略切换字典前发出的请求异常。
       if (isCurrent()) msg.error('保存失败，请重试');
     } finally {
       saving.current = false;
       onBusyChange?.(false);
+
+      // 仅清理当前字典的加载状态。
       if (isCurrent()) setSubmitting(false);
     }
   };
@@ -161,6 +202,7 @@ const DictAOEForm: React.FC<DictAOEFormProps> = ({
         {...formItemLayout}
         disabled={isReadOnly || submitting}
         onValuesChange={() => {
+          // 当前字典的字段变化才计入未保存内容。
           if (isCurrent()) onDirtyChange?.(true);
         }}
       >
@@ -227,6 +269,7 @@ const DictAOEForm: React.FC<DictAOEFormProps> = ({
       <LineList
         lines={lines}
         setLines={(next) => {
+          // 保存期间锁定明细集合。
           if (isCurrent() && !saving.current) {
             setLines(next);
             onDirtyChange?.(true);

@@ -20,18 +20,32 @@ import { type DictRow, dictIdentity, dictionaryRows } from './readonly';
 const { Search } = Input;
 
 export interface DictListProps {
+  // 是否按内置分类展示。
   grouped?: boolean;
+  // 检查新增资格的方法。
   canCreate?: boolean;
+  // 是否显示新增入口。
   createVisible?: boolean;
+  // 检查删除资格的方法。
   canDelete?: (record: DictItem) => boolean;
+  // 字典接口返回的数据。
   data: DictItem[];
+  // 是否正在加载。
   loading: boolean;
+  // 发起新增的回调。
   onCreate: () => void;
+  // 打开编辑窗口的回调。
   onEdit: (record: DictItem) => Promise<void> | void;
+  // 当前选中的标识。
   selectedId?: string;
+  // 删除选中项的回调。
   onDelete: (record: DictItem) => Promise<void> | void;
 }
 
+/**
+ * 展示字典分类树。
+ * 将系统字典和业务字典组织为两组可展开的记录。
+ */
 const DictListView: React.FC<DictListProps> = ({
   data,
   loading,
@@ -51,7 +65,12 @@ const DictListView: React.FC<DictListProps> = ({
     'category:BUSINESS',
   ]);
 
+  /**
+   * 确认删除字典。
+   * 在用户确认后再移除选中的字典。
+   */
   const confirmDelete = (record: DictItem) => {
+    // 受保护字典不显示删除确认。
     if (!canDelete(record)) return;
     modal.confirm({
       title: '删除后系统中部分数据可能无法正确显示，确定要删除吗？',
@@ -135,7 +154,10 @@ const DictListView: React.FC<DictListProps> = ({
           'aria-selected':
             !record.virtual && dictIdentity(record) === selectedId,
           onClick: (event) => {
+            // 分类虚根不参与字典编辑。
             if (record.virtual) return;
+
+            // 操作按钮点击不触发字典行切换。
             if (
               event.target instanceof Element &&
               event.target.closest(
@@ -147,8 +169,13 @@ const DictListView: React.FC<DictListProps> = ({
             void onEdit(record as DictItem);
           },
           onKeyDown: (event) => {
+            // 分类行不响应业务记录快捷键。
             if (record.virtual) return;
+
+            // 忽略行内控件冒泡的按键。
             if (event.target !== event.currentTarget) return;
+
+            // 支持通过回车或空格切换字典。
             if (event.key === 'Enter' || event.key === ' ') {
               event.preventDefault();
               void onEdit(record as DictItem);

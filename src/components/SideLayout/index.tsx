@@ -11,19 +11,29 @@ import styles from './index.module.css';
 const { Content, Sider } = Layout;
 
 export interface SideLayoutProps {
+  // 样式类前缀。
   prefixCls?: string;
+  // 附加样式类。
   className?: string;
+  // 组件承载的子内容。
   children?: React.ReactNode;
+  // 展示标题。
   title?: React.ReactNode;
+  // 展示宽度。
   width?: number | string;
+  // 是否允许折叠。
   collapsible?: boolean;
+  // 页面布局样式。
   layoutStyle?: React.CSSProperties;
+  // 主体内容。
   body?: React.ReactNode;
+  // 主体区域样式。
   bodyStyle?: React.CSSProperties;
 }
 
 /**
  * 左侧栏 + 主内容区布局，支持折叠侧栏。
+ * 让侧栏与主内容区共享可用空间。
  */
 const SideLayout: React.FC<SideLayoutProps> = ({
   prefixCls = 'eva-side-layout',
@@ -39,6 +49,10 @@ const SideLayout: React.FC<SideLayoutProps> = ({
   const [openSide, setOpenSide] = useState(true);
   const sideVisible = !collapsible || openSide;
 
+  /**
+   * 切换侧栏状态。
+   * 在收起和展开之间切换左右区域的布局。
+   */
   const toggle: React.MouseEventHandler<HTMLButtonElement> = (e) => {
     e.stopPropagation();
     e.preventDefault();
