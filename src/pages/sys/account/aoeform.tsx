@@ -560,7 +560,7 @@ const AOEForm: React.FC<AOEFormProps> = ({
                           method: 'POST',
                           data,
                           signal: controller.signal,
-                          onUploadProgress: (event: ProgressEvent) => {
+                          onUploadProgress: (event) => {
                             // 已知总大小时再换算上传进度。
                             if (event.total)
                               onProgress?.({

@@ -240,6 +240,10 @@ export default defineConfig({
       minify: true,
       compress: true,
     },
+    devServer: {
+      dynamicHmrChunkLists: true,
+      lazyDynamicImports: true,
+    },
   },
   requestRecord: {},
   define: {

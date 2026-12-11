@@ -4,3 +4,12 @@ allowBuilds:
   core-js-pure: true
   es5-ext: true
   esbuild: true
+
+# 将上游锁定的间接依赖升级同步到 pnpm，保留不兼容主版本的依赖链。
+overrides:
+  "@utoo/pack@>=1.5.0 <1.5.31": "1.5.31"
+  "hono@>=4.0.0 <4.13.18": "4.13.18"
+  "dompurify@>=3.0.0 <3.4.17": "3.4.17"
+  "moment@>=2.0.0 <2.31.0": "2.31.0"
+  "undici@>=8.0.0 <8.11.2": "8.11.2"
+  "@umijs/plugins>axios": "1.20.0"

@@ -23,11 +23,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 11.23.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - name: Run Ant Design CLI checks
         id: antd-cli
         shell: bash
@@ -37,13 +40,13 @@ jobs:
 
           mkdir -p artifacts/antd-cli
 
-          npx antd doctor --format json 2>&1 | tee artifacts/antd-cli/doctor.out
+          pnpm exec antd doctor --format json 2>&1 | tee artifacts/antd-cli/doctor.out
           doctor_status=${PIPESTATUS[0]}
 
-          npx antd lint ./src --format json 2>&1 | tee artifacts/antd-cli/lint.out
+          pnpm exec antd lint ./src --format json 2>&1 | tee artifacts/antd-cli/lint.out
           lint_status=${PIPESTATUS[0]}
 
-          npx antd usage ./src --format json 2>&1 | tee artifacts/antd-cli/usage.out
+          pnpm exec antd usage ./src --format json 2>&1 | tee artifacts/antd-cli/usage.out
           usage_status=${PIPESTATUS[0]}
 
           {
