@@ -127,14 +127,68 @@ export function assertSession(version: string) {
   if (version !== sessionVersion()) throw new Error('登录状态已变更');
 }
 
+export const sessionWriterKey = 'eva.session.traffic.rotation';
+export const sessionLeaseMs = 30000;
+let mutationTail: Promise<unknown> | undefined;
+
+/**
+ * 检查不支持 Web Locks 的标签留下的临时占用记录。
+ * 页面异常关闭后记录自动过期，时钟回拨或无效记录也不能一直阻塞请求。
+ */
+export function sessionOccupied(key: string) {
+  const remaining =
+    Number(localStorage.getItem(key)?.split(':')[0]) - Date.now();
+  return remaining > 0 && remaining <= sessionLeaseMs;
+}
+
+/**
+ * 在没有浏览器锁时避让其他标签的凭据变更。
+ * 临时记录只用于协调时机，不作为登录身份或重放依据。
+ */
+async function runMutation<T>(operation: () => Promise<T>) {
+  const deadline = Date.now() + sessionLeaseMs;
+
+  // 先等待已有的轮换、登录或退出响应写回浏览器 Cookie。
+  while (sessionOccupied(sessionWriterKey)) {
+    // 占用长期未解除时保留退出待办，避免并发覆盖凭据。
+    if (Date.now() >= deadline) throw new Error('等待登录状态变更超时');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+  const id = crypto.getRandomValues(new Uint32Array(4)).join('-');
+  const claim = `${Date.now() + sessionLeaseMs}:${id}`;
+  localStorage.setItem(sessionWriterKey, claim);
+  try {
+    // 其他标签抢先登记时不继续修改凭据。
+    if (localStorage.getItem(sessionWriterKey) !== claim)
+      throw new Error('其他页面正在更新登录状态');
+    return await operation();
+  } finally {
+    // 不清除其他页面后来设置的占用标记。
+    if (localStorage.getItem(sessionWriterKey) === claim)
+      localStorage.removeItem(sessionWriterKey);
+  }
+}
+
 /**
  * 串行处理登录状态变更。
- * 浏览器支持跨标签锁时，避免登录、退出与续期同时修改凭据。
+ * 优先使用跨标签锁，退化时同页排队，前一任务失败也必须允许撤销最新 Cookie。
  */
 export function withSessionLock<T>(operation: () => Promise<T>): Promise<T> {
-  return navigator.locks
-    ? navigator.locks.request('eva.session.mutation', operation)
-    : operation();
+  // 浏览器提供的独占锁能在多个同源标签之间串行执行。
+  if (navigator.locks)
+    return navigator.locks.request('eva.session.mutation', operation);
+  const task = mutationTail
+    ? mutationTail.then(() => runMutation(operation))
+    : runMutation(operation);
+  const tail = task.then(
+    () => {},
+    () => {},
+  );
+  mutationTail = tail;
+  return task.finally(() => {
+    // 后续请求已排队时不能提前清空队尾。
+    if (mutationTail === tail) mutationTail = undefined;
+  });
 }
 
 /**

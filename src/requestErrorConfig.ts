@@ -18,11 +18,8 @@ import {
   SessionRequestInterrupted,
   SharedSessionLost,
 } from '@/utils/sessionRecovery';
-import {
-  apiPath,
-  replayRequest,
-  webRequestHeaders,
-} from '@/utils/tokenRefresh';
+import { sessionAdapter } from '@/utils/sessionTraffic';
+import { apiPath, webRequestHeaders } from '@/utils/tokenRefresh';
 import { sessionVersions } from '@/utils/versionSync';
 import defaultSettings from '../config/defaultSettings';
 
@@ -51,17 +48,6 @@ interface ResponseStructure {
   // 错误提示的展示方式。
   showType?: ErrorShowType;
 }
-
-type RetryableRequestOptions = RequestOptions & {
-  // 重试时使用的原始请求地址。
-  url?: string;
-  // 决定重试策略的请求方法。
-  method?: string;
-  // 当前请求是否已经进行过认证恢复。
-  _retryAuth?: boolean;
-  // 本次请求已消耗的网络重试次数。
-  _retryCount?: number;
-};
 
 const authRequestPaths = [
   '/api/auth/login',
@@ -108,29 +94,6 @@ function observeBusinessVersion(
     response.data?.success === true &&
     (path === APIS.DICT_EDIT || path.startsWith(`${APIS.DICT_DEL}/`));
   sessionVersions().observe(response.headers, undefined, afterDictionaryWrite);
-}
-
-/**
- * 短暂等待连接恢复。
- * 为只读请求的一次网络重试留出间隔。
- */
-const wait = (timeout: number) =>
-  new Promise((resolve) => globalThis.setTimeout(resolve, timeout));
-
-/**
- * 重试未收到响应的查询。
- * 等待后重新核对登录代次，并记录已使用的重试次数。
- */
-async function retryGetRequest(config: RetryableRequestOptions) {
-  await wait(300);
-
-  // 等待期间切换账号时取消重试。
-  if (config._sessionVersion !== undefined)
-    assertSession(config._sessionVersion);
-  return replayRequest({
-    ...config,
-    _retryCount: (config._retryCount ?? 0) + 1,
-  });
 }
 
 /**
@@ -293,10 +256,14 @@ export const errorConfig: RequestConfig = {
         ...(config.headers || {}),
         ...(write ? webRequestHeaders : {}),
       };
+      const version = sessionVersion();
       return {
         ...config,
         withCredentials: true,
-        _sessionVersion: sessionVersion(),
+        _sessionVersion: version,
+        adapter: authRequestPaths.includes(path)
+          ? config.adapter
+          : sessionAdapter(config.adapter, version),
         _snapshotGeneration:
           config._snapshotGeneration ?? dictionaryGeneration(),
         data: trimRequestPayload(config.data),
@@ -306,7 +273,7 @@ export const errorConfig: RequestConfig = {
     },
   ],
 
-  // 响应拦截器：忽略其他会话的迟到响应；GET 网络无响应时最多重试一次。
+  // 丢弃其他登录周期的迟到响应，无法证明原身份时不重放任何请求。
   responseInterceptors: [
     [
       async (response: any) => {
@@ -322,13 +289,12 @@ export const errorConfig: RequestConfig = {
       },
       async (error: any) => {
         const config = (error?.config || error?.response?.config) as
-          | RetryableRequestOptions
+          | RequestOptions
           | undefined;
 
         // 旧身份的失败回包不能影响新账户。
         if (config?._sessionVersion !== undefined)
           assertSession(config._sessionVersion);
-        const method = (config?.method || 'GET').toUpperCase();
         const path = config && apiPath(config);
 
         // 检查当前拒绝是否需要复核登录凭据。
@@ -351,21 +317,6 @@ export const errorConfig: RequestConfig = {
         // 保留资源拒绝响应携带的权限变化提示。
         if (config && error?.response)
           observeBusinessVersion(config, error.response);
-        const canRetryGet =
-          config &&
-          method === 'GET' &&
-          !error?.response &&
-          error?.request &&
-          (config._retryCount ?? 0) < 1 &&
-          !!path &&
-          !authRequestPaths.includes(path) &&
-          !config.signal?.aborted &&
-          (typeof navigator === 'undefined' || navigator.onLine);
-
-        // 只有符合网络重试条件的查询才允许补发。
-        if (canRetryGet) {
-          return retryGetRequest(config);
-        }
         throw error;
       },
     ] as any,

@@ -46,6 +46,7 @@
     "@tanstack/react-table": "8.21.3",
     "antd": "^6.6.0",
     "antd-style": "^4.1.0",
+    "axios": "0.27.2",
     "china-division": "^2.7.0",
     "clsx": "^2.1.1",
     "dayjs": "^1.11.21",

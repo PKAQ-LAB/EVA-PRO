@@ -1,12 +1,7 @@
 import type { RequestOptions } from '@@/plugin-request/request';
-import { request } from '@umijs/max';
-import {
-  assertSession,
-  logoutPending,
-  sessionVersion,
-  withSessionLock,
-} from './authState';
+import { assertSession, logoutPending, sessionVersion } from './authState';
 import { needsSessionCheck, recheckSharedSession } from './sessionRecovery';
+import { tryRotation } from './sessionTraffic';
 
 export const webRequestHeaders = { 'X-EVA-Request': '1' };
 
@@ -27,22 +22,6 @@ export function apiPath(config: RequestOptions): string | undefined {
   if (target.origin === base.origin && target.pathname.startsWith('/api/'))
     return target.pathname;
   return undefined;
-}
-
-/**
- * 在既有拦截链中重新提交允许重试的请求。
- * 保留调用方需要的响应和请求参数，避免重复弹出错误消息。
- */
-export async function replayRequest(config: RequestOptions) {
-  const { url, ...options } = config;
-  // 响应拦截器的调用方仍需解析一次 Axios 响应。
-  // 无法定位原请求时禁止重试。
-  if (!url) throw new Error('请求缺少 URL');
-  return request(url, {
-    ...options,
-    getResponse: true,
-    skipErrorHandler: true,
-  });
 }
 
 const rotationKey = 'eva.session.rotateAt';
@@ -109,11 +88,13 @@ export function watchSessionActivity() {
     if (!event.isTrusted || busy || Date.now() < retryAfter || !due()) return;
     busy = true;
     const version = sessionVersion();
-    void withSessionLock(async () => {
+    void tryRotation(async () => {
       assertSession(version);
 
       // 等待跨标签锁期间其他页面可能已完成轮换。
       if (!due()) return;
+      // 实际尝试才进入冷却，业务繁忙时的避让不推迟下一次尝试。
+      retryAfter = Date.now() + 30000;
       // 即使连接中断，服务端也可能已完成轮换；只读确认，避免重复提交。
       const response = await fetch('/api/auth/rotate', {
         method: 'POST',
@@ -148,9 +129,10 @@ export function watchSessionActivity() {
         recordRotation(snapshot.data?.rotateAt, snapshot.data?.generation);
       }
     })
-      .catch(() => {})
-      .finally(() => {
+      .catch(() => {
         retryAfter = Date.now() + 30000;
+      })
+      .finally(() => {
         busy = false;
       });
   };

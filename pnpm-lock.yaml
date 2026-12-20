@@ -41,6 +41,9 @@ importers:
       antd-style:
         specifier: ^4.1.0
         version: 4.1.0(@types/react@19.2.17)(antd@6.6.3(date-fns@2.30.0)(moment@2.30.1)(react-dom@19.2.7(react@19.2.7))(react@19.2.7))(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(supports-color@8.1.1)
+      axios:
+        specifier: 0.27.2
+        version: 0.27.2(debug@4.4.3(supports-color@8.1.1))
       china-division:
         specifier: ^2.7.0
         version: 2.7.0
