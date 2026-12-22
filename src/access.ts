@@ -21,8 +21,12 @@ export default function access(
     | undefined,
 ) {
   const { currentUser } = initialState ?? {};
+  const roles = currentUser?.authorities;
   return {
-    canAdmin: currentUser && currentUser.access === 'admin',
+    // 仅控制当前范围内的管理界面，跨租户访问仍由服务端单独校验。
+    canAdmin:
+      Array.isArray(roles) &&
+      (roles.includes('ROLE_ADMIN') || roles.includes('ROLE_TENANT_ADMIN')),
     canReadLoginLogs: canReadLoginLog(currentUser, 'list'),
     canAction: (menuIdentifier: string, key: string) =>
       canActionResource(currentUser, menuIdentifier, key),
