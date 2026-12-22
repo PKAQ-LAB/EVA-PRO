@@ -1,4 +1,6 @@
 export type ResourcePermissionUser = API.CurrentUser & {
+  // 认证响应中由服务端核验的角色编码。
+  authorities?: string[];
   // 当前身份可访问的菜单。
   menus?: unknown;
   // 是否启用资源权限控制。
