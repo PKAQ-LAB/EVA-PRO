@@ -1,4 +1,4 @@
-import * as AntIcons from '@ant-design/icons';
+import { AppstoreOutlined } from '@ant-design/icons';
 import { Button, Input, Popover, Space } from 'antd';
 import React, {
   useCallback,
@@ -11,6 +11,7 @@ import React, {
 } from 'react';
 import iconNames from './icons';
 import styles from './index.module.css';
+import { outlinedIcon } from './outlinedIcon';
 
 /**
  * 转换图标组件名。
@@ -24,18 +25,9 @@ const toComponentName = (name: string) =>
 
 /**
  * 解析图标名称。
- * 按名称在图标库中查找可渲染的组件。
+ * 将白名单名称转换成与菜单共用的按需加载节点。
  */
-const resolveIcon = (
-  name: string,
-): React.ComponentType<Record<string, unknown>> | null => {
-  const componentName = toComponentName(name);
-  const lib = AntIcons as unknown as Record<
-    string,
-    React.ComponentType<Record<string, unknown>>
-  >;
-  return lib[componentName] ?? null;
-};
+const resolveIcon = (name: string) => outlinedIcon(toComponentName(name));
 
 export interface IconSelectProps {
   // 当前取值。
@@ -140,14 +132,14 @@ const IconSelect: React.FC<IconSelectProps> = ({
     >
       <div className={styles.iconList}>
         {iconNames.map((name) => {
-          const Icon = resolveIcon(name);
+          const icon = resolveIcon(name);
 
           // 跳过无法匹配组件的图标。
-          if (!Icon) return null;
+          if (!icon) return null;
           return (
             <Button
               key={name}
-              icon={<Icon />}
+              icon={icon}
               aria-label={name}
               disabled={disabled}
               type={value === name ? 'primary' : 'default'}
@@ -199,13 +191,7 @@ const IconSelect: React.FC<IconSelectProps> = ({
             aria-controls={panelId}
             onKeyDown={handleKeyDown}
             disabled={disabled}
-            icon={
-              resolvedActive ? (
-                React.createElement(resolvedActive)
-              ) : (
-                <AntIcons.AppstoreOutlined />
-              )
-            }
+            icon={resolvedActive ?? <AppstoreOutlined />}
           />
         </Popover>
       </Space.Compact>

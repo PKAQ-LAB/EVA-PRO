@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { antd, getInitialState, layout } from './app';
 import PageLoading from './components/PageLoading';
+import StartupLoading from './components/StartupLoading';
 import RootPage from './pages';
 import {
   clearAuthState,
@@ -18,6 +19,7 @@ import {
 } from './utils/dictionaryState';
 
 const mocks = vi.hoisted(() => ({
+  session: vi.fn(),
   menus: vi.fn(),
   dict: vi.fn(),
   replace: vi.fn(),
@@ -41,10 +43,7 @@ vi.mock('antd', async (original) => {
   return { ...actual, message: { ...actual.message, error: vi.fn() } };
 });
 vi.mock('@/services/auth', () => ({
-  fetchSession: async () => ({
-    success: true,
-    data: { user_info: { id: 'fixture' } },
-  }),
+  fetchSession: mocks.session,
 }));
 vi.mock('@/services/user', () => ({
   fetchMenus: mocks.menus,
@@ -158,11 +157,47 @@ beforeEach(() => {
   });
   window.location.hash = '';
   mocks.menus.mockResolvedValue({ data: menus });
+  mocks.session.mockResolvedValue({
+    success: true,
+    data: { user_info: { id: 'fixture' } },
+  });
   mocks.dict.mockResolvedValue({
     kind: 'updated',
     etag: `W/"dict-v1-${'a'.repeat(64)}"`,
     data: { RESOURCE_TYPE: { GET: 'GET' } },
   });
+});
+
+it('首屏校验缓慢时提供手动操作，卸载后不再刷新', () => {
+  vi.useFakeTimers();
+  try {
+    const view = render(<StartupLoading />);
+    expect(screen.queryByText('重新加载')).toBeNull();
+    act(() => vi.advanceTimersByTime(12000));
+    expect(window.location.reload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '重新加载' }));
+    expect(window.location.reload).toHaveBeenCalledTimes(1);
+    view.unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('身份确认后菜单和字典并行，换号后不接受迟到的菜单', async () => {
+  let release: () => void = () => {};
+  mocks.menus.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = () => resolve({ data: menus });
+      }),
+  );
+  const pending = getInitialState();
+  await vi.waitFor(() => expect(mocks.menus).toHaveBeenCalledTimes(1));
+  expect(mocks.dict).toHaveBeenCalledTimes(1);
+  sessionChanged();
+  release();
+  await expect(pending).rejects.toThrow('登录状态已变更');
+  expect(message.error).not.toHaveBeenCalled();
 });
 
 it('启动必向服务端验证，旧菜单缓存不能充当有效会话', async () => {
