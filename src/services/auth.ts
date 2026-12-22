@@ -2,14 +2,17 @@ import { needsSessionCheck, recheckSharedSession, SharedSessionLost } from '@/ut
 import { request } from '@umijs/max';
 import {
   assertSession,
+  getErrorCode,
   isAuthExpiredError,
   logoutPending,
   pendingLogoutKey,
   sessionChanged,
+  sessionOccupied,
   sessionVersion,
+  sessionWriterKey,
   withSessionLock,
 } from '@/utils/authState';
-import { recordRotation } from '@/utils/tokenRefresh';
+import { recordRotation, rotationSchedule } from '@/utils/tokenRefresh';
 
 export interface AuthLoginParams {
   // 登录账号。
@@ -54,22 +57,58 @@ export function authSuccess(result: AuthLoginResult) {
 }
 
 /**
- * 恢复浏览器当前身份。
- * 通过同源 Cookie 查询登录信息，只有完整的用户资料才能初始化页面。
+ * 检查首次访问是否可能遇到共享凭据变更。
+ * 本地记录只决定是否复核拒绝响应，登录身份始终来自服务端。
  */
-export async function fetchSession() {
+function hasSessionActivity() {
+  return Boolean(
+    sessionVersion() ||
+      rotationSchedule() ||
+      logoutPending() ||
+      sessionOccupied(sessionWriterKey),
+  );
+}
+
+/**
+ * 恢复浏览器当前身份。
+ * 普通调用必须得到完整用户资料，拒绝时保留原有的共享凭据复核流程。
+ */
+export function fetchSession(): Promise<AuthLoginResult>;
+/**
+ * 查询首屏身份。
+ * 没有会话活动且服务端明确拒绝时返回空值，供登录页面直接展示表单。
+ */
+export function fetchSession(mode: 'startup'): Promise<AuthLoginResult | undefined>;
+/**
+ * 按本次登录周期校验服务端会话。
+ * 请求前后均未发现登录或轮换迹象时，首次访问无需再发送相同的匿名查询。
+ */
+export async function fetchSession(mode?: 'startup') {
   const version = sessionVersion();
-  const result = await request<AuthLoginResult>('/api/auth/session', {
-    method: 'GET',
-    skipErrorHandler: true,
-  }).catch(error => {
+  const firstVisit = mode === 'startup' && !hasSessionActivity();
+  let result: AuthLoginResult;
+  try {
+    result = await request<AuthLoginResult>('/api/auth/session', {
+      method: 'GET',
+      skipErrorHandler: true,
+    });
+  } catch (error) {
+    assertSession(version);
     // 普通失败不进入凭据竞争复核。
     if (!needsSessionCheck(error)) throw error;
-    return recheckSharedSession(version);
-  });
+    // 只有服务端明确报告登录失效且期间没有发生凭据变更时才直接展示登录页。
+    if (
+      firstVisit &&
+      getErrorCode(error) === '0x000-00005' &&
+      !hasSessionActivity()
+    ) return undefined;
+    result = await recheckSharedSession(version);
+  }
+  assertSession(version);
 
   // 拒绝缺少有效用户资料的成功响应。
   if (
+    !result ||
     !authSuccess(result) ||
     !result.data?.user_info ||
     Array.isArray(result.data.user_info) ||

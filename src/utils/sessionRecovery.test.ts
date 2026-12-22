@@ -33,6 +33,65 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('全新浏览器首次收到明确失效只执行一次只读查询', async () => {
+  mocks.request.mockRejectedValueOnce(expired);
+  vi.stubGlobal('fetch', vi.fn());
+  await expect(fetchSession('startup')).resolves.toBeUndefined();
+  expect(mocks.request).toHaveBeenCalledExactlyOnceWith(
+    '/api/auth/session',
+    expect.objectContaining({ method: 'GET' }),
+  );
+  expect(fetch).not.toHaveBeenCalled();
+  expect(mocks.redirect).not.toHaveBeenCalled();
+  expect(localStorage.getItem('eva.session.rotateAt')).toBeNull();
+});
+
+it.each(['version', 'schedule', 'during', 'bare'])(
+  '已有会话迹象或拒绝原因不清时保留启动复核 %s',
+  async (kind) => {
+    // 模拟其他页面已有登录周期或轮换计划。
+    if (kind === 'version') sessionChanged();
+    // 仅有 Cookie 的旧登录可能尚未写入登录代次。
+    if (kind === 'schedule') recordRotation(Date.now(), 1);
+    mocks.request.mockImplementationOnce(async () => {
+      // 模拟请求期间另一标签页成功换号。
+      if (kind === 'during') recordRotation(Date.now(), 1);
+      throw kind === 'bare' ? { response: { status: 401 } } : expired;
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => reply()),
+    );
+    await expect(fetchSession('startup')).resolves.toEqual(success);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(mocks.redirect).not.toHaveBeenCalled();
+  },
+);
+
+it('启动校验中切换账号时迟到成功不得覆盖新的轮换记录', async () => {
+  mocks.request.mockImplementationOnce(async () => {
+    sessionChanged();
+    return success;
+  });
+  await expect(fetchSession('startup')).rejects.toThrow('登录状态已变更');
+  expect(localStorage.getItem('eva.session.rotateAt')).toBeNull();
+});
+
+it.each([403, 503, 'offline'])(
+  '首次请求失败保留错误并拒绝误判为匿名 %s',
+  async (kind) => {
+    const error =
+      kind === 'offline'
+        ? new TypeError('断网')
+        : { response: { status: kind } };
+    mocks.request.mockRejectedValueOnce(error);
+    vi.stubGlobal('fetch', vi.fn());
+    await expect(fetchSession('startup')).rejects.toBe(error);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(mocks.redirect).not.toHaveBeenCalled();
+  },
+);
+
 it('旧 ID 返回 401 后，启动时重新读取当前 Cookie 的身份', async () => {
   mocks.request.mockRejectedValueOnce(expired);
   vi.stubGlobal(

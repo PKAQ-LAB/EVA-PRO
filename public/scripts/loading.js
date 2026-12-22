@@ -1,11 +1,118 @@
 /**
- * loading 占位
- * 解决首次加载时白屏的问题
+ * 在应用接管页面前展示启动状态。
+ * 同步资源阻塞正文解析时临时挂载提示，根节点出现后移交给应用。
  */
 (() => {
-  const _root = document.querySelector('#root');
-  if (_root && _root.innerHTML === '') {
-    _root.innerHTML = `
+  let placeholder;
+  let temporaryHost;
+  let hasFeedback = false;
+  const observer = new MutationObserver(syncPlaceholder);
+  const timer = window.setTimeout(() => {
+    // 启动缓慢时继续等待，不覆盖已经确认的失败原因。
+    if (!hasFeedback) showFeedback('页面加载时间较长', '可以继续等待，或检查网络后重新加载。');
+  }, 12000);
+
+  window.addEventListener('error', onResourceError, true);
+  window.addEventListener('offline', onOffline);
+  observer.observe(document.documentElement, { childList: true, subtree: true });
+  syncPlaceholder();
+
+  // 已经离线的浏览器不会再收到本次断网事件。
+  if (window.navigator.onLine === false) onOffline();
+
+  /**
+   * 释放首屏占位资源。
+   * 应用已渲染时停止所有监听，后续页面错误交给应用本身处理。
+   */
+  function dispose() {
+    window.clearTimeout(timer);
+    observer.disconnect();
+    temporaryHost?.remove();
+    window.removeEventListener('error', onResourceError, true);
+    window.removeEventListener('offline', onOffline);
+  }
+
+  /**
+   * 处理网络中断。
+   * 网络恢复后由用户决定是否重新打开当前页面。
+   */
+  function onOffline() {
+    showFeedback('网络连接中断', '请检查网络连接，恢复后重新加载。');
+  }
+
+  /**
+   * 识别首屏脚本和样式加载失败。
+   * 跳过图片、外部统计及非资源异常，避免把无关请求当作页面启动失败。
+   */
+  function onResourceError(event) {
+    const target = event.target;
+    const script = target?.tagName === 'SCRIPT' && target.src;
+    const style = target?.tagName === 'LINK' && target.relList.contains('stylesheet') && target.href;
+    const url = script || style;
+
+    // 只处理当前站点的应用资源，不向页面输出异常详情或资源地址。
+    if (url && new URL(url).origin === window.location.origin) {
+      showFeedback('页面资源加载失败', '请检查网络连接后重新加载。');
+    }
+  }
+
+  /**
+   * 更新页面启动反馈。
+   * 根节点尚未解析时在文档上临时展示原因和手动重试入口。
+   */
+  function showFeedback(title, detail) {
+    hasFeedback = true;
+
+    // 资源错误或超时可能早于正文和根节点出现。
+    if (!placeholder) syncPlaceholder();
+
+    // 交给应用之后不再刷新提示。
+    if (!placeholder?.isConnected) return;
+    placeholder.querySelector('.loading-title').textContent = title;
+    placeholder.querySelector('.loading-sub-title').textContent = detail;
+    placeholder.querySelector('button').hidden = false;
+  }
+
+  /**
+   * 同步占位组件与根节点的生命周期。
+   * 仅向空白根节点注入一次，应用替换占位组件后立即释放监听。
+   */
+  function syncPlaceholder() {
+    // 已挂载的占位节点被移除，说明应用已接管页面。
+    if (placeholder && !placeholder.isConnected) {
+      dispose();
+      return;
+    }
+
+    // 已在根节点内挂载时，只需等待应用接管。
+    if (placeholder && !temporaryHost) return;
+    const root = document.getElementById('root');
+
+    // 正常启动时等待正文，只有慢加载或出错时才需要临时容器。
+    if (!root && (!hasFeedback || temporaryHost)) return;
+
+    // 不覆盖已经渲染的应用，也不重复插入占位组件。
+    if (root && (root.firstElementChild || root.textContent.trim())) {
+      dispose();
+      return;
+    }
+
+    // 保留同一个重试按钮和提示，移除根节点外的临时遮罩。
+    if (root && temporaryHost) {
+      root.replaceChildren(...temporaryHost.childNodes);
+      temporaryHost.remove();
+      temporaryHost = undefined;
+      return;
+    }
+
+    // 头部同步脚本可能阻塞正文解析，不能依赖 body 或提前创建应用根节点。
+    if (!root) {
+      temporaryHost = document.createElement('div');
+      temporaryHost.style.cssText = 'position: fixed; inset: 0; overflow: auto; z-index: 2147483647';
+      document.documentElement.append(temporaryHost);
+    }
+    const host = root || temporaryHost;
+    host.innerHTML = `
       <style>
         html,
         body,
@@ -20,6 +127,35 @@
           background-size: 100% auto;
         }
 
+        .startup-placeholder {
+          box-sizing: border-box;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          min-height: 100%;
+          padding: 20px;
+          text-align: center;
+          color: #172b4d;
+          background: #fff;
+        }
+
+        .startup-placeholder button {
+          margin-top: 24px;
+          padding: 10px 24px;
+          border: 0;
+          border-radius: 6px;
+          color: white;
+          background: #0958d9;
+          font: inherit;
+          cursor: pointer;
+        }
+
+        .startup-placeholder button:focus-visible {
+          outline: 3px solid #4096ff;
+          outline-offset: 3px;
+        }
+
         .loading-title {
           font-size: 1.1rem;
         }
@@ -27,7 +163,23 @@
         .loading-sub-title {
           margin-top: 20px;
           font-size: 1rem;
-          color: #888;
+          color: #52637a;
+        }
+
+        @media (prefers-color-scheme: dark) {
+          .startup-placeholder {
+            background: #141414;
+            color: #f5f5f5;
+          }
+          .loading-sub-title {
+            color: #bfbfbf;
+          }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+          .startup-placeholder .curve-loader-orbit {
+            display: none;
+          }
         }
 
         .page-loading-warp {
@@ -119,21 +271,13 @@
         }
       </style>
 
-      <div style="
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        height: 100%;
-        min-height: 362px;
-      ">
+      <div class="startup-placeholder">
         <div class="page-loading-warp">
           <svg
             class="curve-loader"
             viewBox="0 0 120 120"
             fill="none"
-            role="img"
-            aria-label="正在加载资源"
+            aria-hidden="true"
           >
             <defs>
               <radialGradient id="curve-loader-glow" cx="50%" cy="50%" r="52%">
@@ -188,13 +332,18 @@
             </g>
           </svg>
         </div>
-        <div class="loading-title">
-          正在加载资源
+        <div role="status" aria-atomic="true">
+          <div class="loading-title">正在加载资源</div>
+          <div class="loading-sub-title">首次打开可能需要一些时间。</div>
         </div>
-        <div class="loading-sub-title">
-          初次加载资源可能需要较多时间 请耐心等待
-        </div>
+        <button type="button" hidden>重新加载</button>
       </div>
     `;
+    placeholder = host.querySelector('.startup-placeholder');
+    placeholder.querySelector('button').addEventListener('click', () => {
+      // 保留当前路由，禁止迟到的点击刷新已接管页面，不重放业务请求。
+      if (placeholder.isConnected) window.location.reload();
+    }, { once: true });
+
   }
 })();

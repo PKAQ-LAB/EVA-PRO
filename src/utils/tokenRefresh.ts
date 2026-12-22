@@ -32,7 +32,7 @@ type RotationSchedule = { version: string; generation: number; at: number };
  * 读取本机的会话轮换计划。
  * 只接收与当前登录代次对应且具有有效时间的计划。
  */
-function rotationSchedule(): RotationSchedule | undefined {
+export function rotationSchedule(): RotationSchedule | undefined {
   try {
     const schedule = JSON.parse(
       localStorage.getItem(rotationKey) || 'null',

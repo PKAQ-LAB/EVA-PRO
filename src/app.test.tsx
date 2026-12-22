@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { antd, getInitialState, layout } from './app';
 import PageLoading from './components/PageLoading';
+import StartupLoading from './components/StartupLoading';
 import RootPage from './pages';
 import {
   clearAuthState,
@@ -18,6 +19,8 @@ import {
 } from './utils/dictionaryState';
 
 const mocks = vi.hoisted(() => ({
+  request: vi.fn(),
+  session: vi.fn(),
   menus: vi.fn(),
   dict: vi.fn(),
   replace: vi.fn(),
@@ -32,6 +35,7 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 vi.mock('@umijs/max', () => ({
+  request: mocks.request,
   history: { location: mocks.location, replace: mocks.replace },
   Link: ({ children }: { children: ReactNode }) => children,
   useModel: () => ({ ...mocks.model, refresh: mocks.refresh }),
@@ -41,10 +45,7 @@ vi.mock('antd', async (original) => {
   return { ...actual, message: { ...actual.message, error: vi.fn() } };
 });
 vi.mock('@/services/auth', () => ({
-  fetchSession: async () => ({
-    success: true,
-    data: { user_info: { id: 'fixture' } },
-  }),
+  fetchSession: mocks.session,
 }));
 vi.mock('@/services/user', () => ({
   fetchMenus: mocks.menus,
@@ -158,11 +159,77 @@ beforeEach(() => {
   });
   window.location.hash = '';
   mocks.menus.mockResolvedValue({ data: menus });
+  mocks.session.mockResolvedValue({
+    success: true,
+    data: { user_info: { id: 'fixture' } },
+  });
   mocks.dict.mockResolvedValue({
     kind: 'updated',
     etag: `W/"dict-v1-${'a'.repeat(64)}"`,
     data: { RESOURCE_TYPE: { GET: 'GET' } },
   });
+});
+
+it('首屏校验缓慢时提供手动操作，卸载后不再刷新', () => {
+  vi.useFakeTimers();
+  try {
+    const view = render(<StartupLoading />);
+    expect(screen.queryByText('重新加载')).toBeNull();
+    act(() => vi.advanceTimersByTime(12000));
+    expect(window.location.reload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '重新加载' }));
+    expect(window.location.reload).toHaveBeenCalledTimes(1);
+    view.unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('首次匿名直接进入登录页并保留回跳目标，无菜单、字典、提示或整页刷新', async () => {
+  const auth =
+    await vi.importActual<typeof import('./services/auth')>('./services/auth');
+  localStorage.clear();
+  Object.assign(mocks.location, {
+    pathname: '/sys/role',
+    search: '?q=a',
+    hash: '#b',
+  });
+  mocks.session.mockImplementation(auth.fetchSession);
+  mocks.request.mockRejectedValue({
+    response: { status: 401, data: { success: false, code: '0x000-00005' } },
+  });
+  expect((await getInitialState()).currentUser).toBeUndefined();
+  expect(mocks.request).toHaveBeenCalledExactlyOnceWith(
+    '/api/auth/session',
+    expect.objectContaining({ method: 'GET' }),
+  );
+  expect(mocks.replace).toHaveBeenCalledExactlyOnceWith(
+    '/user/login?redirect=%2Fsys%2Frole%3Fq%3Da%23b',
+  );
+  mocks.location.pathname = '/user/login';
+  await getInitialState();
+  expect(mocks.replace).toHaveBeenCalledTimes(1);
+  expect(mocks.menus).not.toHaveBeenCalled();
+  expect(mocks.dict).not.toHaveBeenCalled();
+  expect(message.error).not.toHaveBeenCalled();
+  expect(window.location.reload).not.toHaveBeenCalled();
+});
+
+it('身份确认后菜单和字典并行，换号后不接受迟到的菜单', async () => {
+  let release: () => void = () => {};
+  mocks.menus.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = () => resolve({ data: menus });
+      }),
+  );
+  const pending = getInitialState();
+  await vi.waitFor(() => expect(mocks.menus).toHaveBeenCalledTimes(1));
+  expect(mocks.dict).toHaveBeenCalledTimes(1);
+  sessionChanged();
+  release();
+  await expect(pending).rejects.toThrow('登录状态已变更');
+  expect(message.error).not.toHaveBeenCalled();
 });
 
 it('启动必向服务端验证，旧菜单缓存不能充当有效会话', async () => {

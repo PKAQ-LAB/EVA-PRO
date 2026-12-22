@@ -410,8 +410,12 @@ describe('menu navigation wiring', () => {
     const { default: settings } = await import('../config/defaultSettings');
     expect(config.title).toBe(settings.title);
     expect(config.initialState).toEqual({
-      loading: '@/components/PageLoading',
+      loading: '@/components/StartupLoading',
     });
+    expect(config.headScripts).toContainEqual({
+      content: expect.stringContaining('页面资源加载失败'),
+    });
+    expect(config.analytics).toBeUndefined();
     expect(config.title).not.toBe('Ant Design Pro');
   });
 

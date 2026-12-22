@@ -1,5 +1,6 @@
 // https://umijs.org/config/
 
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { defineConfig } from '@umijs/max';
 import defaultSettings from './defaultSettings';
@@ -113,7 +114,7 @@ export default defineConfig({
    * @description 可以用来存放一些全局的数据，比如用户信息，或者一些全局的状态，全局初始状态在整个 Umi 项目的最开始创建。
    * @doc https://umijs.org/docs/max/data-flow#%E5%85%A8%E5%B1%80%E5%88%9D%E5%A7%8B%E7%8A%B6%E6%80%81
    */
-  initialState: { loading: '@/components/PageLoading' },
+  initialState: { loading: '@/components/StartupLoading' },
   /**
    * @name layout 插件
    * @doc https://umijs.org/docs/max/layout-menu
@@ -186,20 +187,17 @@ export default defineConfig({
    */
   access: {},
   /**
-   * @name Google Analytics
-   * @description 使用 GA4 (gtag.js) 进行站点分析
-   * @doc https://umijs.org/docs/max/analytics
-   */
-  analytics: {
-    ga_v2: 'G-59NF1VHHPF',
-  },
-  /**
    * @name <head> 中额外的 script
    * @description 配置 <head> 中额外的 script
    */
   headScripts: [
-    // 解决首次加载时白屏的问题
-    { src: join(PUBLIC_PATH, 'scripts/loading.js'), async: true },
+    // 在应用资源开始执行前安装错误监听，避免占位脚本本身又依赖一次网络请求。
+    {
+      content: readFileSync(
+        join(__dirname, '../public/scripts/loading.js'),
+        'utf8',
+      ),
+    },
   ],
 
   //================ pro 插件配置 =================

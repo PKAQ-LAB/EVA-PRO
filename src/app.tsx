@@ -27,7 +27,11 @@ import {
 import AuthBootstrapStatus from '@/components/AuthBootstrapStatus';
 import CubeLoading from '@/components/CubeLoading';
 import DictionarySync from '@/components/DictionarySync';
-import { fetchSession, finishPendingLogout } from '@/services/auth';
+import {
+  type AuthLoginResult,
+  fetchSession,
+  finishPendingLogout,
+} from '@/services/auth';
 import { fetchDict, fetchMenus } from '@/services/user';
 import {
   assertSession,
@@ -182,9 +186,8 @@ export async function getInitialState(): Promise<
    * 恢复页面登录身份。
    * 读取菜单前后核对会话版本，防止混入其他账号的数据。
    */
-  const fetchUserInfo = async () => {
-    const version = sessionVersion();
-    const session = await fetchSession();
+  const readMenus = async (session: AuthLoginResult, version: string) => {
+    assertSession(version);
     window.sessionStorage.removeItem(loginMenuCacheKey);
     const msg = await fetchMenus({
       skipErrorHandler: true,
@@ -201,6 +204,14 @@ export async function getInitialState(): Promise<
     // 缺少用户信息时终止启动。
     if (!user) throw new Error('登录状态初始化响应无效');
     return user;
+  };
+  /**
+   * 重新读取当前用户。
+   * 主动刷新时保留完整的会话复核流程，不沿用首屏匿名判断。
+   */
+  const fetchUserInfo = async () => {
+    const version = sessionVersion();
+    return readMenus(await fetchSession(), version);
   };
   /**
    * 读取首屏字典。
@@ -226,15 +237,20 @@ export async function getInitialState(): Promise<
     } catch (error) {
       // 仅对明确失效的身份跳转登录。
       if (isAuthExpiredError(error)) {
-        redirectToLogin();
-
-        // 启动阶段不能继续使用失效身份。
+        // 启动阶段统一由外层处理，避免并行请求结束后重复跳转。
         if (failOnUnauthorized) throw error;
+        redirectToLogin();
       }
       return undefined;
     }
   };
   const { location } = history;
+  const publicState = {
+    fetchUserInfo,
+    fetchDict: initDict,
+    settings: defaultSettings as Partial<LayoutSettings>,
+    settingDrawerOpen: false,
+  };
   // 启动时由服务端验证登录态，菜单缓存不能替代验证。
   // 优先完成上次退出，避免恢复已注销账号。
   if (logoutPending()) {
@@ -244,39 +260,42 @@ export async function getInitialState(): Promise<
     !consumeLoginRedirect(location.pathname) &&
     !['/user/register', '/user/register-result'].includes(location.pathname)
   ) {
+    const version = sessionVersion();
     try {
-      const currentUser = await fetchUserInfo();
-      const dict = await initDict(true);
+      const session = await fetchSession('startup');
+      assertSession(version);
+
+      // 首次匿名访问直接切换路由，无需清空已登录页面或整页刷新。
+      if (!session) {
+        // 登录页本身无需跳转，其他入口保留完整回跳路径。
+        if (location.pathname !== '/user/login') {
+          const target = location.pathname + location.search + location.hash;
+          history.replace(`/user/login?redirect=${encodeURIComponent(target)}`);
+        }
+        return publicState;
+      }
+      const [currentUser, dict] = await Promise.all([
+        readMenus(session, version),
+        initDict(true),
+      ]);
 
       // 切换账号后只返回公共布局信息。
-      if (epoch !== dictionaryGeneration())
-        return {
-          fetchUserInfo,
-          fetchDict: initDict,
-          settings: defaultSettings as Partial<LayoutSettings>,
-          settingDrawerOpen: false,
-        };
+      if (version !== sessionVersion() || epoch !== dictionaryGeneration())
+        return publicState;
       return {
-        fetchUserInfo,
-        fetchDict: initDict,
+        ...publicState,
         currentUser,
         dict,
         ...dictionaryFields(currentUser, epoch, snapshot),
-        settings: defaultSettings as Partial<LayoutSettings>,
-        settingDrawerOpen: false,
       };
     } catch (error) {
+      assertSession(version);
       // 网络错误交由启动错误页处理。
       if (!isAuthExpiredError(error)) throw error;
       redirectToLogin();
     }
   }
-  return {
-    fetchUserInfo,
-    fetchDict: initDict,
-    settings: defaultSettings as Partial<LayoutSettings>,
-    settingDrawerOpen: false,
-  };
+  return publicState;
 }
 
 // ProLayout 支持的api https://procomponents.ant.design/components/layout

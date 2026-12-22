@@ -1,6 +1,4 @@
-import * as AntIcons from '@ant-design/icons';
 import {
-  type AntdIconProps,
   BarsOutlined,
   FileFilled,
   FlagFilled,
@@ -14,6 +12,7 @@ import {
   UsergroupAddOutlined,
 } from '@ant-design/icons';
 import React from 'react';
+import { outlinedIcon } from './components/IconSelect/outlinedIcon';
 
 /**
  * 菜单图标映射：后端返回的 icon 字段（字符串）会映射到这里的 React 节点
@@ -50,13 +49,12 @@ const IconMap = new Proxy(staticIconMap, {
    * 读取菜单图标。
    * 优先使用静态映射，再按组件名查找图标库。
    */
-  get(target, prop: string) {
+  get(target, prop) {
+    // 框架探测的符号属性不参与菜单图标转换。
+    if (typeof prop !== 'string') return undefined;
     // 优先返回预设图标。
-    if (prop in target) return target[prop];
-    const Icon = (
-      AntIcons as Record<string, React.ComponentType<AntdIconProps>>
-    )[toComponentName(prop)];
-    return Icon ? <Icon /> : undefined;
+    if (Object.hasOwn(target, prop)) return target[prop];
+    return outlinedIcon(toComponentName(prop));
   },
 }) as Record<string, React.ReactNode>;
 
