@@ -1,5 +1,10 @@
 import type { AuthLoginResult } from '@/services/auth';
 import { assertSession, logoutPending, redirectToLogin } from './authState';
+import {
+  loginExpiredCode,
+  loginExpiredCodes,
+  responseSucceeded,
+} from './responseCodes';
 
 /**
  * 判断是否需要核实共享凭据。
@@ -11,7 +16,8 @@ export function needsSessionCheck(error: unknown) {
   )?.response;
   return (
     response?.status === 401 &&
-    (response.data?.code === undefined || response.data.code === '0x000-00005')
+    (response.data?.code === undefined ||
+      loginExpiredCodes.has(response.data.code))
   );
 }
 
@@ -34,7 +40,7 @@ export class SessionRequestInterrupted extends Error {
  * 向调用方传递统一失效信号，避免重复撤销或重复提示。
  */
 export class SharedSessionLost extends Error {
-  readonly code = '0x000-00005';
+  readonly code = loginExpiredCode;
 
   /**
    * 标记登录不可恢复。
@@ -72,8 +78,7 @@ async function probe(version: string) {
     // 只认可带有完整用户信息的响应。
     if (
       response.ok &&
-      (data?.success === true ||
-        (data?.success === undefined && data?.code === '0000')) &&
+      responseSucceeded(data?.success, data?.code) &&
       user &&
       typeof user === 'object' &&
       !Array.isArray(user) &&

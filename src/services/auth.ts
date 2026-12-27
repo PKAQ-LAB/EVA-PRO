@@ -12,6 +12,7 @@ import {
   sessionWriterKey,
   withSessionLock,
 } from '@/utils/authState';
+import { loginExpiredCodes, responseSucceeded } from '@/utils/responseCodes';
 import { recordRotation, rotationSchedule } from '@/utils/tokenRefresh';
 
 export interface AuthLoginParams {
@@ -49,11 +50,7 @@ export interface AuthLoginResult {
  * 优先采用明确的成功标志，兼容仅返回成功业务码的接口。
  */
 export function authSuccess(result: AuthLoginResult) {
-  return (
-    result.success === true ||
-    (result.success === undefined &&
-      ['0000', '0001', '0003', '0005'].includes(result.code ?? ''))
-  );
+  return responseSucceeded(result.success, result.code);
 }
 
 /**
@@ -99,7 +96,7 @@ export async function fetchSession(mode?: 'startup') {
     // 只有服务端明确报告登录失效且期间没有发生凭据变更时才直接展示登录页。
     if (
       firstVisit &&
-      getErrorCode(error) === '0x000-00005' &&
+      loginExpiredCodes.has(getErrorCode(error) ?? '') &&
       !hasSessionActivity()
     ) return undefined;
     result = await recheckSharedSession(version);

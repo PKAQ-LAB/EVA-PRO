@@ -1,13 +1,19 @@
 import { history } from '@umijs/max';
 import { message } from 'antd';
 import { beginDictionarySession } from './dictionaryState';
+import { loginExpiredCodes } from './responseCodes';
 
+// 会话过期、账号锁定、登录被替换、租户授权失效或权限版本变更。
 export const authExpiredCodes = new Set([
+  ...loginExpiredCodes,
   '0x000-00003',
-  '0x000-00005',
   '0x000-00011',
   '0x000-00012',
   '0x000-00023',
+  '0x00200-00003',
+  '0x00200-00009',
+  '0x00200-00010',
+  '0x00200-00011',
 ]);
 
 let redirectingToLogin: object | undefined;

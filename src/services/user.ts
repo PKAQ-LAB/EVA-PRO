@@ -5,6 +5,7 @@ import {
   type DictionaryResult,
   validDictionary,
 } from '@/utils/dictionaryState';
+import { dictionaryDeniedCodes } from '@/utils/responseCodes';
 import { sessionVersions } from '@/utils/versionSync';
 
 /**
@@ -134,9 +135,7 @@ export async function fetchDict(
     if (
       isAuthExpiredError(error) ||
       status === 403 ||
-      ['0x0000-10002', '0x000-00006', '0x000-00024'].includes(
-        getErrorCode(error) ?? '',
-      ) ||
+      dictionaryDeniedCodes.has(getErrorCode(error) ?? '') ||
       (business.name === 'BizError' &&
         business.info?.success === false &&
         (status == null || status < 500))

@@ -12,6 +12,7 @@ import {
 } from '@/utils/authState';
 import { dictionaryGeneration } from '@/utils/dictionaryState';
 import { trimRequestPayload } from '@/utils/requestPayload';
+import { responseSucceeded } from '@/utils/responseCodes';
 import {
   needsSessionCheck,
   recheckSharedSession,
@@ -122,7 +123,7 @@ export const errorConfig: RequestConfig = {
       } = res as unknown as ResponseStructure;
 
       // 失败业务响应须由调用方或统一提示处理。
-      if (!success) {
+      if (!responseSucceeded(success, code)) {
         const bizMessage = errorMessage || message || '操作失败';
         const error: Error & {
           info?: ResponseStructure;

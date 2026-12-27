@@ -1,5 +1,6 @@
 import type { RequestOptions } from '@@/plugin-request/request';
 import { assertSession, logoutPending, sessionVersion } from './authState';
+import { responseSucceeded } from './responseCodes';
 import { needsSessionCheck, recheckSharedSession } from './sessionRecovery';
 import { tryRotation } from './sessionTraffic';
 
@@ -107,11 +108,7 @@ export function watchSessionActivity() {
       assertSession(version);
 
       // 成功后按服务端返回的时间安排下一次轮换。
-      if (
-        response?.ok &&
-        (payload?.success === true ||
-          (payload?.success === undefined && payload?.code === '0000'))
-      ) {
+      if (response?.ok && responseSucceeded(payload?.success, payload?.code)) {
         recordRotation(payload.data?.rotateAt, payload.data?.generation);
         return;
       }
