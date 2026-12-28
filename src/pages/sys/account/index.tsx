@@ -74,7 +74,9 @@ const SysAccountPage: React.FC = () => {
   const currentUser = initialState?.currentUser;
   const scope = optionScope(currentUser);
   const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
-  const [query, setQuery] = useState<Record<string, unknown>>({});
+  const [query, setQuery] = useState<
+    Record<string, unknown> & { deptId?: React.Key }
+  >({});
   const listRef = useRef<AccountListHandle>(null);
 
   // 字典型数据 (orgs / roles) 走 React Query 缓存，避免每次重渲染都重拉
@@ -276,13 +278,13 @@ const SysAccountPage: React.FC = () => {
 
   /**
    * 查询当前列表。
-   * 根据表单条件刷新匹配记录。
+   * 在当前部门范围内应用表单筛选条件。
    */
   const handleSearch = async () => {
     // 未经授权不按部门查询人员。
     if (!canAction('list')) return;
     const values = await searchForm.validateFields();
-    setQuery({ ...values });
+    setQuery((previous) => ({ ...values, deptId: previous.deptId }));
   };
 
   /**
@@ -497,6 +499,7 @@ const SysAccountPage: React.FC = () => {
             <Tree
               showLine
               blockNode
+              selectedKeys={query.deptId === undefined ? [] : [query.deptId]}
               onSelect={handleTreeSelect}
               treeData={orgs as never}
               fieldNames={{ title: 'title', key: 'id', children: 'children' }}

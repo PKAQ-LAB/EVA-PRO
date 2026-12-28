@@ -185,6 +185,83 @@ beforeEach(() => {
   });
 });
 
+it('选择根部门后分页和搜索保留部门，取消选择和重置同步清除部门', async () => {
+  const root = { ...orgs[0], children: [orgs[1]] };
+  const childAccount = {
+    ...account,
+    id: '2113894345662021634',
+    account: 'fixture_child',
+    name: '下级部门用户',
+    deptId: d2,
+  };
+  mocks.request.mockImplementation(async (url: string) => {
+    const { pathname } = new URL(url, 'http://localhost');
+
+    // 提供可选择的根部门和下级部门。
+    if (pathname === APIS.ORG_LIST) return { success: true, data: [root] };
+
+    // 模拟部门范围查询返回本级和下级用户，并提供后续分页。
+    if (pathname === APIS.ACCOUNT_LIST)
+      return {
+        success: true,
+        data: { records: [account, childAccount], total: 60 },
+      };
+    return { success: true, data: [] };
+  });
+
+  /**
+   * 读取表格最后一次查询的参数。
+   * 筛出用户列表请求，排除并行加载的树和角色请求。
+   */
+  const listQuery = () => {
+    const urls = mocks.request.mock.calls.map(([url]) => String(url));
+    const url = urls
+      .reverse()
+      .find((item) => item.startsWith(`${APIS.ACCOUNT_LIST}?`));
+    return new URL(url ?? APIS.ACCOUNT_LIST, 'http://localhost').searchParams;
+  };
+
+  render(shell(<AccountPage />));
+  const rootTitle = await screen.findByText('D1', {
+    selector: '.ant-tree-title',
+  });
+  fireEvent.click(rootTitle);
+  await waitFor(() => expect(listQuery().get('deptId')).toBe(d1));
+  expect(await screen.findByText('夹具用户')).toBeInTheDocument();
+  expect(await screen.findByText('下级部门用户')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByTitle('2'));
+  await waitFor(() => expect(listQuery().get('pageNo')).toBe('2'));
+  expect(listQuery().get('deptId')).toBe(d1);
+
+  fireEvent.change(screen.getByPlaceholderText('输入用户名称搜索'), {
+    target: { value: '下级部门' },
+  });
+  const searchForm = screen
+    .getByRole('button', { name: '查询' })
+    .closest('form');
+
+  // 查询按钮必须提交用户列表的搜索表单。
+  if (!searchForm) throw new Error('找不到用户搜索表单');
+  await act(async () => {
+    fireEvent.submit(searchForm);
+  });
+  await waitFor(() => expect(listQuery().get('name')).toBe('下级部门'));
+  expect(listQuery().get('deptId')).toBe(d1);
+  expect(listQuery().get('pageNo')).toBe('1');
+
+  fireEvent.click(rootTitle);
+  await waitFor(() => expect(listQuery().has('deptId')).toBe(false));
+  expect(listQuery().get('name')).toBe('下级部门');
+
+  fireEvent.click(rootTitle);
+  await waitFor(() => expect(listQuery().get('deptId')).toBe(d1));
+  fireEvent.click(screen.getByRole('button', { name: '重置' }));
+  await waitFor(() => expect(listQuery().has('deptId')).toBe(false));
+  expect(listQuery().has('name')).toBe(false);
+  expect(rootTitle.closest('.ant-tree-node-selected')).toBeNull();
+});
+
 it('真实QueryClient缓存空后打开Modal重新读同范围候选，空树不令部门字段消失', async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
