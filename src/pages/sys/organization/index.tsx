@@ -140,6 +140,7 @@ const SysOrganizationPage: React.FC = () => {
   const refresh = () => {
     // 仍可读取组织列表时才重新拉取。
     if (canAction('list')) return orgsQuery.refetch();
+    return undefined;
   };
 
   /**
